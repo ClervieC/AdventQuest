@@ -81,3 +81,38 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(staleWhileRevalidate(request, event));
 });
+
+// Notifications push (envoyées par api/daily-push.ts) : { title, body, url, tag }
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (error) {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'AdventQuest', {
+      body: data.body || '',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: data.tag,
+      renotify: Boolean(data.tag),
+      data: { url: data.url || '/' },
+    })
+  );
+});
+
+// Toucher la notification : on revient sur l'onglet AdventQuest déjà ouvert (sur la bonne page), sinon on l'ouvre
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      const client = clients.find((c) => new URL(c.url).origin === self.location.origin && 'focus' in c);
+      if (client) {
+        return client.focus().then((focused) => (focused && 'navigate' in focused ? focused.navigate(target) : focused));
+      }
+      return self.clients.openWindow(target);
+    })
+  );
+});

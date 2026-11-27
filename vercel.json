@@ -4,5 +4,9 @@
   "installCommand": "npm install",
   "buildCommand": "npx expo export -p web",
   "outputDirectory": "dist",
-  "cleanUrls": true
+  "cleanUrls": true,
+  "crons": [
+    { "path": "/api/daily-push?slot=morning", "schedule": "0 7 * 12 *" },
+    { "path": "/api/daily-push?slot=evening", "schedule": "0 18 * 12 *" }
+  ]
 }

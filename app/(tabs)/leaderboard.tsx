@@ -2,13 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pageColumn } from '../../constants/layout';
+import { PlayerName } from '../../components/PlayerName';
+import { getDayConfig } from '../../constants/days';
+import { useGameStore } from '../../store/gameStore';
 import {
+  fetchDayLeaderboard,
   fetchFollowingIds,
   fetchLeaderboard,
   fetchLeaderboardFor,
   followUser,
   getMyUserId,
   LeaderboardEntry,
+  RankedPlayer,
   searchUsers,
   subscribeLeaderboard,
   unfollowUser,
@@ -17,13 +22,20 @@ import {
 import { useI18n } from '../../services/i18n';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
-type Scope = 'all' | 'friends';
+// Tous / Amis : classement de la saison ; Aujourd'hui : les meilleurs scores de la case du jour
+type Scope = 'all' | 'friends' | 'today';
 
 export default function LeaderboardScreen() {
   const insets = useSafeAreaInsets();
   const { tr, locale } = useI18n();
   const [scope, setScope] = useState<Scope>('all');
   const [entries, setEntries] = useState<LeaderboardEntry[] | null>(null);
+  const [todayEntries, setTodayEntries] = useState<RankedPlayer[] | null>(null);
+  const currentDay = useGameStore((state) => state.currentDay);
+  const currentDayRef = useRef(currentDay);
+  currentDayRef.current = currentDay;
+  const { l } = useI18n();
+  const todayConfig = getDayConfig(currentDay);
   const [myId, setMyId] = useState<string | null>(null);
   const [following, setFollowing] = useState<Set<string>>(new Set());
   const [error, setError] = useState(false);
@@ -36,6 +48,13 @@ export default function LeaderboardScreen() {
       const [me, followingIds] = await Promise.all([getMyUserId(), fetchFollowingIds()]);
       setMyId(me);
       setFollowing(new Set(followingIds));
+      if (scopeRef.current === 'today') {
+        const day = currentDayRef.current;
+        setTodayEntries(day >= 1 && day <= 24 ? await fetchDayLeaderboard(day) : []);
+        setEntries([]);
+        setError(false);
+        return;
+      }
       const rows =
         scopeRef.current === 'all'
           ? await fetchLeaderboard()
@@ -49,8 +68,9 @@ export default function LeaderboardScreen() {
 
   useEffect(() => {
     setEntries(null);
+    setTodayEntries(null);
     load();
-  }, [scope, load]);
+  }, [scope, currentDay, load]);
 
   // Temps réel : dès qu'un joueur termine une partie, on recharge le classement
   useEffect(() => subscribeLeaderboard(load), [load]);
@@ -87,10 +107,14 @@ export default function LeaderboardScreen() {
       {entries?.some((e) => e.is_tester) && <Text style={styles.legend}>{tr('🧪 = testeur : une partie de ses points vient de jours testés en avance', '🧪 = tester: some of their points come from days tested early')}</Text>}
 
       <View style={styles.segmented}>
-        {(['all', 'friends'] as Scope[]).map((value) => (
+        {(['all', 'friends', 'today'] as Scope[]).map((value) => (
           <Pressable key={value} onPress={() => setScope(value)} style={[styles.segment, scope === value && styles.segmentActive]}>
             <Text style={[styles.segmentText, scope === value && styles.segmentTextActive]}>
-              {value === 'all' ? tr('🌍 Tous', '🌍 Everyone') : `${tr('👥 Amis', '👥 Friends')}${following.size > 0 ? ` (${following.size})` : ''}`}
+              {value === 'all'
+                ? tr('🌍 Tous', '🌍 Everyone')
+                : value === 'today'
+                ? tr('📅 Aujourd’hui', '📅 Today')
+                : `${tr('👥 Amis', '👥 Friends')}${following.size > 0 ? ` (${following.size})` : ''}`}
             </Text>
           </Pressable>
         ))}
@@ -110,7 +134,43 @@ export default function LeaderboardScreen() {
       )}
       </View>
 
-      {entries && (
+      {scope === 'today' && todayEntries && (
+        <FlatList
+          data={todayEntries}
+          keyExtractor={(item) => item.user_id}
+          contentContainerStyle={[styles.list, styles.column]}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#7c3aed" />}
+          ListHeaderComponent={
+            todayConfig ? (
+              <Text style={styles.todayHeader}>
+                {tr(`Jour ${currentDay}`, `Day ${currentDay}`)} · {todayConfig.fragmentIcon} {l(todayConfig.fragmentName)}
+                {'\n'}
+                <Text style={styles.todayHint}>
+                  {tr('Les meilleurs scores de la case du jour : une nouvelle course chaque jour !', 'Best scores on today’s door: a new race every day!')}
+                </Text>
+              </Text>
+            ) : null
+          }
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {currentDay < 1 || currentDay > 24
+                ? tr('Pas de case aujourd’hui.', 'No door today.')
+                : tr('Personne n’a encore gagné la case du jour. À toi de jouer !', 'Nobody has won today’s door yet. Your turn!')}
+            </Text>
+          }
+          renderItem={({ item, index }) => (
+            <View style={[styles.row, item.is_me && styles.rowMe]}>
+              <Text style={styles.rank}>{MEDALS[index] ?? `${index + 1}`}</Text>
+              <View style={styles.player}>
+                <PlayerName username={item.username} avatar={item.avatar} title={item.title} isMe={item.is_me} isTester={item.is_tester} />
+              </View>
+              <Text style={styles.score}>{item.score.toLocaleString(locale)}</Text>
+            </View>
+          )}
+        />
+      )}
+
+      {scope !== 'today' && entries && (
         <FlatList
           data={entries}
           keyExtractor={(item) => item.user_id}
@@ -129,11 +189,7 @@ export default function LeaderboardScreen() {
               <View style={[styles.row, isMe && styles.rowMe]}>
                 <Text style={styles.rank}>{MEDALS[index] ?? `${index + 1}`}</Text>
                 <View style={styles.player}>
-                  <Text style={[styles.name, isMe && styles.nameMe]} numberOfLines={1}>
-                    {item.username}
-                    {isMe ? tr(' (toi)', ' (you)') : ''}
-                    {item.is_tester ? ' 🧪' : ''}
-                  </Text>
+                  <PlayerName username={item.username} avatar={item.avatar} title={item.title} isMe={isMe} isTester={item.is_tester} />
                   <Text style={styles.details}>
                     ✦ {item.fragments_count} {tr(item.fragments_count > 1 ? 'fragments' : 'fragment', item.fragments_count === 1 ? 'shard' : 'shards')}
                     {item.streak >= 2 ? `  ·  🔥 ${tr(`${item.streak} jours d'affilée`, `${item.streak}-day streak`)}` : ''}
@@ -331,13 +387,16 @@ const styles = StyleSheet.create({
   player: {
     flex: 1,
   },
-  name: {
-    fontSize: 15,
-    fontWeight: '600',
+  todayHeader: {
+    fontSize: 14,
+    fontWeight: '700',
     color: '#fff',
+    marginBottom: 4,
   },
-  nameMe: {
-    color: '#c4b5fd',
+  todayHint: {
+    fontSize: 11,
+    fontWeight: '400',
+    color: '#8ea6c0',
   },
   details: {
     fontSize: 11,

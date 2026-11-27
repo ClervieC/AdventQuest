@@ -28,7 +28,7 @@ export const TERMS: LegalDocument = {
     {
       title: '2. Compte',
       paragraphs: [
-        'Un compte se compose d’un pseudo et d’un mot de passe. Aucune adresse e-mail n’est demandée : en cas d’oubli, le mot de passe ne peut pas être récupéré automatiquement.',
+        'Un compte se compose d’un pseudo et d’un mot de passe, ou d’un pseudo et d’une connexion avec ton compte Google. Avec un mot de passe, aucune adresse e-mail n’est demandée : en cas d’oubli, il ne peut pas être récupéré automatiquement.',
         'Tu es responsable de la confidentialité de ton mot de passe et de l’usage de ton compte. Un seul compte par personne.',
         'Le pseudo est visible par les autres joueurs (classement, recherche d’amis). Il doit rester respectueux : pas d’insulte, de contenu choquant, d’usurpation d’identité ni d’information personnelle (nom complet, adresse...).',
       ],
@@ -80,7 +80,7 @@ export const TERMS: LegalDocument = {
 
 export const PRIVACY: LegalDocument = {
   title: 'Politique de confidentialité',
-  updatedAt: '29 septembre 2026',
+  updatedAt: '26 novembre 2026',
   sections: [
     {
       title: '1. Qui est responsable de tes données ?',
@@ -90,6 +90,7 @@ export const PRIVACY: LegalDocument = {
       title: '2. Les données que nous utilisons',
       paragraphs: [
         '• Ton pseudo et ton mot de passe (stocké uniquement sous forme chiffrée, jamais lisible, même par l’éditeur).',
+        '• Si tu te connectes avec Google : ton adresse e-mail, ton nom et ta photo de profil Google, transmis par Google à la connexion et conservés par Supabase (authentification). Ils ne servent qu’à te reconnecter : ils ne sont ni affichés dans l’appli, ni montrés aux autres joueurs, et sont effacés avec ton compte.',
         '• Une adresse technique générée automatiquement pour la connexion : ce n’est pas ton e-mail, aucun message n’y est envoyé.',
         '• Le fuseau horaire de ton appareil au moment de l’inscription, pour ouvrir chaque case à ton minuit.',
         '• Ta progression : fragments gagnés, scores, nombre d’essais, hints.',
@@ -97,6 +98,7 @@ export const PRIVACY: LegalDocument = {
         '• Si tu es testeur : les commentaires que tu envoies.',
         '• Si tu réponds au sondage de fin de saison (facultatif) : ta note, tes jeux préférés, tes envies et tes commentaires pour l’année prochaine.',
         '• Tes records personnels de l’onglet Jeux : ton meilleur score pour chaque jeu, pour les retrouver sur tous tes appareils.',
+        '• Si tu actives les notifications (facultatif) : l’adresse d’abonnement fournie par ton navigateur pour cet appareil et la langue des messages. Elle sert uniquement à t’envoyer l’ouverture de ta case (8 h) et un rappel de série (19 h), en décembre.',
         '• Des données techniques de connexion (jeton de session).',
         'Nous ne demandons ni nom, ni e-mail, ni numéro de téléphone, ni localisation.',
       ],
@@ -122,12 +124,13 @@ export const PRIVACY: LegalDocument = {
       paragraphs: [
         'Les données du jeu (comptes, progression, classement, amis, records, retours, sondage) sont stockées par Supabase (base de données et authentification) dans l’Union européenne, région « Central EU » (Francfort, Allemagne).',
         'Le site web est servi par Vercel, qui peut traiter des données techniques de connexion (comme l’adresse IP) le temps de délivrer les pages ; aucune donnée de jeu n’y est stockée.',
+        'Les notifications passent par le service push de ton navigateur (Google, Apple, Mozilla ou Microsoft selon l’appareil), qui ne reçoit que le message chiffré à afficher.',
       ],
     },
     {
       title: '6. Combien de temps ?',
       paragraphs: [
-        'Tant que ton compte existe. Quand tu supprimes ton compte (onglet Profil), ton profil, ta progression, ton classement, tes records, tes abonnements et ta réponse au sondage sont effacés immédiatement et définitivement. Les commentaires de testeur déjà envoyés sont conservés de façon anonyme.',
+        'Tant que ton compte existe. Quand tu supprimes ton compte (onglet Profil), ton profil, ta progression, ton classement, tes records, tes abonnements, tes abonnements aux notifications et ta réponse au sondage sont effacés immédiatement et définitivement. Désactiver les notifications (Profil) ou te déconnecter efface aussi l’abonnement de l’appareil. Les commentaires de testeur déjà envoyés sont conservés de façon anonyme.',
       ],
     },
     {
@@ -207,7 +210,7 @@ export const TERMS_EN: LegalDocument = {
     {
       title: '2. Account',
       paragraphs: [
-        'An account consists of a username and a password. No email address is required: if you forget your password, it cannot be recovered automatically.',
+        'An account consists of a username and a password, or a username and sign-in with your Google account. With a password, no email address is required: if you forget it, it cannot be recovered automatically.',
         'You are responsible for keeping your password confidential and for the use of your account. One account per person.',
         'Your username is visible to other players (leaderboard, friend search). It must remain respectful: no insults, shocking content, impersonation or personal information (full name, address...).',
       ],
@@ -258,7 +261,7 @@ export const TERMS_EN: LegalDocument = {
 
 export const PRIVACY_EN: LegalDocument = {
   title: 'Privacy policy',
-  updatedAt: '29 September 2026',
+  updatedAt: '26 November 2026',
   sections: [
     {
       title: '1. Who is responsible for your data?',
@@ -268,6 +271,7 @@ export const PRIVACY_EN: LegalDocument = {
       title: '2. The data we use',
       paragraphs: [
         '• Your username and password (stored only in encrypted form, never readable, not even by the publisher).',
+        '• If you sign in with Google: your Google email address, name and profile picture, sent by Google when you sign in and kept by Supabase (authentication). They are only used to sign you in again: they are never shown in the app or to other players, and are deleted with your account.',
         '• A technical address generated automatically for signing in: it is not your email, and no message is ever sent to it.',
         '• Your device’s time zone when you sign up, so that each day opens at your midnight.',
         '• Your progress: shards won, scores, number of attempts, hints.',
@@ -275,6 +279,7 @@ export const PRIVACY_EN: LegalDocument = {
         '• If you are a tester: the comments you send.',
         '• If you answer the end-of-season survey (optional): your rating, your favourite games, your wishes and your comments for next year.',
         '• Your personal records in the Games tab: your best score for each game, so you get them back on all your devices.',
+        '• If you turn on notifications (optional): the subscription address provided by your browser for this device and the language of the messages. It is only used to tell you when your door opens (8am) and to remind you of your streak (7pm), in December.',
         '• Technical connection data (session token).',
         'We never ask for your name, email, phone number or location.',
       ],
@@ -300,12 +305,13 @@ export const PRIVACY_EN: LegalDocument = {
       paragraphs: [
         'Game data (accounts, progress, leaderboard, friends, records, feedback, survey) is stored by Supabase (database and authentication) in the European Union, “Central EU” region (Frankfurt, Germany).',
         'The website is served by Vercel, which may process technical connection data (such as your IP address) while delivering the pages; no game data is stored there.',
+        'Notifications go through your browser’s push service (Google, Apple, Mozilla or Microsoft depending on the device), which only receives the encrypted message to display.',
       ],
     },
     {
       title: '6. How long?',
       paragraphs: [
-        'As long as your account exists. When you delete your account (Profile tab), your profile, progress, leaderboard entry, records, follows and survey answer are erased immediately and permanently. Tester comments already sent are kept anonymously.',
+        'As long as your account exists. When you delete your account (Profile tab), your profile, progress, leaderboard entry, records, follows, notification subscriptions and survey answer are erased immediately and permanently. Turning notifications off (Profile) or logging out also erases the device’s subscription. Tester comments already sent are kept anonymously.',
       ],
     },
     {

@@ -1,8 +1,9 @@
-import { usePathname } from 'expo-router';
+import { router, useGlobalSearchParams, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ApiError, getMyUserId, subscribeMyProfile } from '../../services/api';
 import { Localized, useI18n } from '../../services/i18n';
+import { GoogleButton } from '../GoogleButton';
 import { LanguageToggle } from '../LanguageToggle';
 import { LegalKind, LegalLinks, LegalView } from '../Legal';
 import { useGameStore } from '../../store/gameStore';
@@ -18,6 +19,11 @@ export function StartupGate({ children }: { children: React.ReactNode }) {
   const { status, errorMessage, init, refresh } = useGameStore();
   const pathname = usePathname();
   const [legal, setLegal] = useState<LegalKind | null>(null);
+  // Retour de Google : une fois la connexion traitée, on retire ?code= de l'adresse (par le routeur, sinon il le remet)
+  const { code } = useGlobalSearchParams<{ code?: string }>();
+  useEffect(() => {
+    if (code && status !== 'loading') router.setParams({ code: undefined, state: undefined });
+  }, [code, status]);
 
   useEffect(() => {
     init();
@@ -112,6 +118,9 @@ const ERROR_MESSAGES: Partial<Record<string, Localized>> = {
 function WelcomeForms({ onOpenLegal }: { onOpenLegal: (kind: LegalKind) => void }) {
   const { tr } = useI18n();
   const [mode, setMode] = useState<'new' | 'login'>('login');
+  // Connecté avec Google mais pas encore de profil : il ne manque que le pseudo
+  const authProvider = useGameStore((state) => state.authProvider);
+  if (authProvider === 'google') return <GoogleUsernameForm onOpenLegal={onOpenLegal} />;
   return (
     <>
       {mode === 'new' ? <UsernameForm onOpenLegal={onOpenLegal} /> : <LoginForm />}
@@ -155,10 +164,11 @@ function LoginForm() {
       <Text style={styles.title}>{tr('Connexion', 'Log in')}</Text>
       <Text style={styles.text}>
         {tr(
-          'Grimnoir a brisé le Cœur de Noël en 24 fragments. Connecte-toi avec ton pseudo et ton mot de passe pour reprendre ta quête.',
-          'Grimnoir has shattered the Heart of Christmas into 24 shards. Log in with your username and password to resume your quest.'
+          'Grimnoir a brisé le Cœur de Noël en 24 fragments. Connecte-toi avec Google, ou avec ton pseudo et ton mot de passe, pour reprendre ta quête.',
+          'Grimnoir has shattered the Heart of Christmas into 24 shards. Log in with Google, or with your username and password, to resume your quest.'
         )}
       </Text>
+      <GoogleButton />
       <TextInput
         value={username}
         onChangeText={setUsername}
@@ -224,6 +234,7 @@ function UsernameForm({ onOpenLegal }: { onOpenLegal: (kind: LegalKind) => void 
           'Grimnoir has shattered the Heart of Christmas into 24 shards. Create your Keeper account: your username will appear in the leaderboard.'
         )}
       </Text>
+      <GoogleButton />
       <TextInput
         value={username}
         onChangeText={setUsername}
@@ -275,6 +286,73 @@ function UsernameForm({ onOpenLegal }: { onOpenLegal: (kind: LegalKind) => void 
           'No email needed: with your username and password, you get your progress back on your phone, your computer or a new device. Remember them well, they can’t be recovered.'
         )}
       </Text>
+    </KeyboardAvoidingView>
+  );
+}
+
+// Première connexion avec Google : choisir le pseudo affiché dans le classement (pas de mot de passe à retenir)
+function GoogleUsernameForm({ onOpenLegal }: { onOpenLegal: (kind: LegalKind) => void }) {
+  const createGoogleProfile = useGameStore((state) => state.createGoogleProfile);
+  const logout = useGameStore((state) => state.logout);
+  const { tr, l } = useI18n();
+  const [username, setUsername] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const trimmed = username.trim();
+  const isValid = USERNAME_PATTERN.test(trimmed);
+
+  const handleSubmit = async () => {
+    if (!isValid || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await createGoogleProfile(trimmed);
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : 'network';
+      const known = ERROR_MESSAGES[code];
+      setError(known ? l(known) : tr('Impossible de créer ton profil, vérifie ta connexion.', 'Couldn’t create your profile, check your connection.'));
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.panel}>
+      <Text style={styles.title}>{tr('Plus qu’une étape !', 'One last step!')}</Text>
+      <Text style={styles.text}>
+        {tr(
+          'Tu es connecté avec Google. Choisis ton pseudo de Gardien : c’est lui qui apparaîtra dans le classement (ton nom et ton e-mail Google restent privés).',
+          'You’re signed in with Google. Choose your Keeper username: it’s what appears on the leaderboard (your Google name and email stay private).'
+        )}
+      </Text>
+      <TextInput
+        value={username}
+        onChangeText={setUsername}
+        onSubmitEditing={handleSubmit}
+        placeholder={tr('Ton pseudo (3 à 20 caractères)', 'Your username (3 to 20 characters)')}
+        placeholderTextColor="#8ea6c0"
+        maxLength={20}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={styles.input}
+      />
+      {error && <Text style={styles.error}>{error}</Text>}
+      <Pressable style={[styles.button, (!isValid || submitting) && styles.buttonDisabled]} onPress={handleSubmit} disabled={!isValid || submitting}>
+        {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{tr("✦ Commencer l'aventure", '✦ Start the adventure')}</Text>}
+      </Pressable>
+      <Text style={styles.consent}>
+        {tr('En créant ton compte, tu acceptes les', 'By creating your account, you accept the')}{' '}
+        <Text style={styles.consentLink} onPress={() => onOpenLegal('terms')}>
+          {tr('conditions d’utilisation', 'terms of use')}
+        </Text>{' '}
+        {tr('et la', 'and the')}{' '}
+        <Text style={styles.consentLink} onPress={() => onOpenLegal('privacy')}>
+          {tr('politique de confidentialité', 'privacy policy')}
+        </Text>
+        .
+      </Text>
+      <Pressable onPress={() => logout()} style={styles.switchLink} hitSlop={8}>
+        <Text style={styles.switchLinkText}>{tr('← Utiliser un autre compte', '← Use another account')}</Text>
+      </Pressable>
     </KeyboardAvoidingView>
   );
 }

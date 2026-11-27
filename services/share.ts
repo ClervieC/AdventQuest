@@ -1,0 +1,42 @@
+import { Platform, Share } from 'react-native';
+
+export type ShareOutcome = 'shared' | 'copied' | 'cancelled' | 'error';
+
+/** Adresse du site (web) pour les liens partagés ; null dans l'appli native */
+export function siteUrl(): string | null {
+  return Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null;
+}
+
+/**
+ * Partage un texte : menu de partage du téléphone (WhatsApp, SMS...) quand il existe,
+ * sinon copie dans le presse-papiers (ordi).
+ */
+export async function shareText(text: string, title = 'AdventQuest'): Promise<ShareOutcome> {
+  try {
+    if (Platform.OS !== 'web') {
+      const result = await Share.share({ message: text, title });
+      return result.action === Share.dismissedAction ? 'cancelled' : 'shared';
+    }
+    const nav = navigator as Navigator & { share?: (data: { text: string; title?: string }) => Promise<void> };
+    if (nav.share) {
+      await nav.share({ title, text });
+      return 'shared';
+    }
+    await navigator.clipboard.writeText(text);
+    return 'copied';
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') return 'cancelled';
+    return 'error';
+  }
+}
+
+/**
+ * Défi reçu par lien (`?defi=1850&de=Clervie`) : le lien vient de l'extérieur, on le valide
+ * (score entier raisonnable, pseudo court sans caractères de contrôle). null si le lien n'est pas un défi valable.
+ */
+export function parseChallenge(score: unknown, from: unknown): { score: number; from: string } | null {
+  const value = typeof score === 'string' && /^\d{1,8}$/.test(score) ? Number(score) : NaN;
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const name = typeof from === 'string' ? from.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 20) : '';
+  return { score: value, from: name }; // pseudo vide : l'écran affiche « Un ami »
+}

@@ -1,5 +1,6 @@
 // Accès au serveur Supabase. Toutes les écritures passent par des fonctions RPC côté serveur
 // (voir supabase/migrations) : l'app ne peut pas tricher en écrivant directement dans les tables.
+import { Platform } from 'react-native';
 import { supabase } from './supabase';
 
 export interface ServerProgress {
@@ -17,6 +18,8 @@ export interface PlayerProfile {
   timezone: string;
   role?: Role;
   tester_days?: number[]; // jours qu'un testeur peut ouvrir en avance
+  avatar?: string | null; // clé d'avatar (voir constants/cosmetics.ts)
+  title?: string | null; // clé de titre
 }
 
 export interface PlayerState {
@@ -30,6 +33,8 @@ export interface AttemptResult {
   progress: ServerProgress;
   hints: number;
   current_day: number;
+  streak?: number; // série en cours après cette partie
+  streak_reward?: boolean; // un palier de série vient de rapporter un hint
 }
 
 export interface LeaderboardEntry {
@@ -39,6 +44,8 @@ export interface LeaderboardEntry {
   fragments_count: number;
   streak: number;
   is_tester?: boolean; // testeur ou admin : une partie de son score vient de parties de test (🧪)
+  avatar?: string | null;
+  title?: string | null;
 }
 
 // Codes d'erreur levés par les fonctions SQL (raise exception '...')
@@ -161,15 +168,33 @@ export function consumeHint(): Promise<number> {
   return rpc<number>('use_hint');
 }
 
-export async function fetchLeaderboard(limit = 50): Promise<LeaderboardEntry[]> {
-  const { data, error } = await supabase
-    .from('leaderboard')
-    .select('user_id, username, total_score, fragments_count, streak, is_tester')
-    .order('total_score', { ascending: false })
-    .order('fragments_count', { ascending: false })
-    .limit(limit);
+const LEADERBOARD_COLUMNS = 'user_id, username, total_score, fragments_count, streak, is_tester';
+// Avatar et titre : colonnes ajoutées par la migration 20261126000000_gamification.sql
+const LEADERBOARD_COLUMNS_FULL = `${LEADERBOARD_COLUMNS}, avatar, title`;
+let cosmeticsColumnsMissing = false;
+
+/** Lit le classement ; si la migration des avatars n'est pas encore passée, on relit sans ces colonnes */
+async function selectLeaderboard(build: (columns: string) => PromiseLike<{ data: unknown; error: { message?: string; code?: string } | null }>): Promise<LeaderboardEntry[]> {
+  if (!cosmeticsColumnsMissing) {
+    const { data, error } = await build(LEADERBOARD_COLUMNS_FULL);
+    if (!error) return (data as LeaderboardEntry[] | null) ?? [];
+    if (error.code !== '42703' && !/avatar|title/.test(error.message ?? '')) throw toApiError(error);
+    cosmeticsColumnsMissing = true;
+  }
+  const { data, error } = await build(LEADERBOARD_COLUMNS);
   if (error) throw toApiError(error);
-  return data ?? [];
+  return (data as LeaderboardEntry[] | null) ?? [];
+}
+
+export async function fetchLeaderboard(limit = 50): Promise<LeaderboardEntry[]> {
+  return selectLeaderboard((columns) =>
+    supabase
+      .from('leaderboard')
+      .select(columns)
+      .order('total_score', { ascending: false })
+      .order('fragments_count', { ascending: false })
+      .limit(limit)
+  );
 }
 
 /** Appelle `onChange` à chaque modification du classement (temps réel). Renvoie la fonction de désabonnement. */
@@ -233,14 +258,14 @@ export async function fetchFollowingIds(): Promise<string[]> {
 /** Classement limité à certains joueurs (moi + mes amis) */
 export async function fetchLeaderboardFor(userIds: string[]): Promise<LeaderboardEntry[]> {
   if (userIds.length === 0) return [];
-  const { data, error } = await supabase
-    .from('leaderboard')
-    .select('user_id, username, total_score, fragments_count, streak, is_tester')
-    .in('user_id', userIds)
-    .order('total_score', { ascending: false })
-    .order('fragments_count', { ascending: false });
-  if (error) throw toApiError(error);
-  return data ?? [];
+  return selectLeaderboard((columns) =>
+    supabase
+      .from('leaderboard')
+      .select(columns)
+      .in('user_id', userIds)
+      .order('total_score', { ascending: false })
+      .order('fragments_count', { ascending: false })
+  );
 }
 
 export async function getMyUserId(): Promise<string | null> {
@@ -401,4 +426,129 @@ export function fetchSeasonSurveyStatus(): Promise<SeasonSurveyStatus> {
 
 export function adminListSeasonSurveys(): Promise<SeasonSurveyEntry[]> {
   return rpc<SeasonSurveyEntry[]>('admin_list_season_surveys');
+}
+
+// ---------- Gamification : avatar et titre, classement du jour, défi du week-end ----------
+
+/** Avatar et titre affichés à côté du pseudo (clés de constants/cosmetics.ts, null = aucun) */
+export function setCosmetics(avatar: string | null, title: string | null): Promise<void> {
+  return rpc<void>('set_cosmetics', { p_avatar: avatar, p_title: title });
+}
+
+export interface RankedPlayer {
+  user_id: string;
+  username: string;
+  avatar: string | null;
+  title: string | null;
+  score: number;
+  is_me: boolean;
+  is_tester?: boolean;
+}
+
+/** Meilleurs scores d'une case (jours gagnés seulement) */
+export function fetchDayLeaderboard(day: number): Promise<RankedPlayer[]> {
+  return rpc<RankedPlayer[]>('day_leaderboard', { p_day: day });
+}
+
+export interface WeekendChallenge {
+  week_key: string; // samedi du week-end (AAAA-MM-JJ)
+  game: string; // identifiant du jeu de l'onglet Jeux
+  starts_at: string;
+  ends_at: string;
+  preview: boolean; // testeurs / admin : prochain défi en aperçu (scores non enregistrés)
+  my_score: number | null;
+}
+
+/** Défi du week-end en cours (null s'il n'y en a pas) */
+export function fetchWeekendChallenge(): Promise<WeekendChallenge | null> {
+  return rpc<WeekendChallenge | null>('current_weekend_challenge');
+}
+
+export function submitWeekendScore(weekKey: string, score: number): Promise<{ best: number; rank: number } | null> {
+  return rpc<{ best: number; rank: number } | null>('submit_weekend_score', { p_week: weekKey, p_score: Math.round(score) });
+}
+
+export function fetchWeekendLeaderboard(weekKey: string): Promise<RankedPlayer[]> {
+  return rpc<RankedPlayer[]>('weekend_leaderboard', { p_week: weekKey });
+}
+
+// ---------- Connexion avec Google (web) ----------
+
+// linked : compte pseudo + mot de passe auquel un compte Google a été lié (les deux connexions marchent)
+export type AuthProvider = 'google' | 'password' | 'linked' | 'anonymous';
+
+/** Comment le joueur est connecté : Google, pseudo + mot de passe, les deux, ou session anonyme (pas encore de compte) */
+export async function getAuthProvider(): Promise<AuthProvider | null> {
+  const { data } = await supabase.auth.getUser();
+  const user = data.user;
+  if (!user) return null;
+  if (user.is_anonymous) return 'anonymous';
+  const providers = new Set((user.identities ?? []).map((identity) => identity.provider));
+  if (providers.has('google')) return providers.has('email') ? 'linked' : 'google';
+  return 'password';
+}
+
+/** La connexion Google n'est proposée que sur le site (pas de retour configuré dans l'appli native) */
+export const googleSignInAvailable = Platform.OS === 'web';
+
+/** Part vers Google ; au retour, la page d'accueil termine la connexion (completeOAuthRedirect) */
+export async function signInWithGoogle(): Promise<void> {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: `${window.location.origin}/`, queryParams: { prompt: 'select_account' } },
+  });
+  if (error) throw toApiError(error);
+}
+
+/**
+ * Compte pseudo + mot de passe existant : lie un compte Google (même joueur, même progression). Départ vers Google ;
+ * au retour, completeOAuthRedirect termine. Il faut activer « Allow manual linking » dans Supabase.
+ */
+export async function linkGoogleAccount(): Promise<void> {
+  const { error } = await supabase.auth.linkIdentity({
+    provider: 'google',
+    options: { redirectTo: `${window.location.origin}/profile`, queryParams: { prompt: 'select_account' } },
+  });
+  if (error) throw toApiError(error);
+}
+
+/**
+ * Retour de Google : échange le code (`?code=...`) contre une session, puis retire les paramètres de l'adresse.
+ * Renvoie le message d'erreur si Google ou Supabase a refusé, null sinon (ou s'il n'y avait rien à faire).
+ */
+export async function completeOAuthRedirect(): Promise<string | null> {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get('code');
+  const error = url.searchParams.get('error_description') ?? url.searchParams.get('error');
+  if (!code && !error) return null;
+  ['code', 'state', 'error', 'error_code', 'error_description'].forEach((param) => url.searchParams.delete(param));
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  if (error) return error;
+  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code!);
+  return exchangeError ? exchangeError.message : null;
+}
+
+// ---------- Statistiques (admin) ----------
+
+export interface DayStats {
+  day: number;
+  players: number; // joueurs ayant joué ce jour
+  winners: number;
+  attempts: number;
+  avg_attempts: number;
+  avg_score: number; // score moyen des gagnants
+}
+
+export interface AdminStats {
+  players: number;
+  active_players: number;
+  google_players: number;
+  avg_fragments: number;
+  current_day: number;
+  days: DayStats[];
+}
+
+export function fetchAdminStats(): Promise<AdminStats> {
+  return rpc<AdminStats>('admin_stats');
 }

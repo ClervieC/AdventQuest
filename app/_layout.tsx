@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { AchievementToasts } from '@/components/AchievementToasts';
 import { StartupGate } from '@/components/StartupGate';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
@@ -47,6 +48,8 @@ export default function RootLayout() {
         <Stack.Screen name="survey" options={{ headerShown: false, animation: 'slide_from_right' }} />
         <Stack.Screen name="recap" options={{ headerShown: false, animation: 'slide_from_right' }} />
       </Stack>
+      {/* Nouveau badge, hint de série : annonces par-dessus toutes les pages */}
+      <AchievementToasts />
       </StartupGate>
       <StatusBar style="auto" />
     </ThemeProvider>

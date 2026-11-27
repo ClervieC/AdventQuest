@@ -15,6 +15,8 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
     autoRefreshToken: !isServerRender,
     persistSession: !isServerRender,
     detectSessionInUrl: false,
+    // Connexion Google (web) : flux PKCE, le code renvoyé par Google est échangé au démarrage (completeOAuthRedirect)
+    flowType: 'pkce',
   },
 });
 

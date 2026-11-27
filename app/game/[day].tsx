@@ -5,6 +5,7 @@ import { getDayConfig } from '../../constants/days';
 import { TUTORIALS } from '../../constants/tutorials';
 import { GAME_COMPONENTS, GAME_DIFFICULTY, PRELOADED_GAMES } from '../../games/registry';
 import { useI18n } from '../../services/i18n';
+import { parseChallenge } from '../../services/share';
 
 // Build web statique (Vercel...) : pré-génère une page par jour, /game/1 à /game/24
 export async function generateStaticParams(): Promise<{ day: string }[]> {
@@ -12,7 +13,9 @@ export async function generateStaticParams(): Promise<{ day: string }[]> {
 }
 
 export default function GameScreen() {
-  const { day } = useLocalSearchParams<{ day: string }>();
+  // ?defi=<score>&de=<pseudo> : défi envoyé par un ami
+  const { day, defi, de } = useLocalSearchParams<{ day: string; defi?: string; de?: string }>();
+  const challenge = parseChallenge(defi, de);
   const dayNumber = parseInt(day, 10);
   const config = getDayConfig(dayNumber);
   const { tr, l } = useI18n();
@@ -44,6 +47,7 @@ export default function GameScreen() {
       fragmentIcon={config.fragmentIcon}
       storyIntro={l(config.storyIntro)}
       tutorial={TUTORIALS[config.game]}
+      challenge={challenge}
     >
       {(gameProps) =>
         // Les jeux React Native démarrent (chrono, séquence...) dès leur montage : on ne les monte

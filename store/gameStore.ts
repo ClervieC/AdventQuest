@@ -5,19 +5,26 @@ import {
   createProfile,
   deleteMyAccount,
   ensureSession,
+  AuthProvider,
+  completeOAuthRedirect,
   fetchPlayerState,
+  getAuthProvider,
   getDeviceTimezone,
   hasProtectedAccount,
   loginWithUsername,
   logout as apiLogout,
   PlayerState,
   protectAccount as apiProtectAccount,
+  linkGoogleAccount,
+  signInWithGoogle as apiSignInWithGoogle,
   Role,
+  setCosmetics as apiSetCosmetics,
   submitAttempt,
 } from '../services/api';
 import { getI18n } from '../services/i18n';
 import { clearLastState, loadLastState, saveLastState } from '../services/offlineState';
 import { loadPendingAttempts, PendingAttempt, savePendingAttempts } from '../services/pendingAttempts';
+import { disablePush } from '../services/push';
 
 export interface DayState {
   fragmentWon: boolean;
@@ -35,12 +42,17 @@ interface GameStore {
   timezone: string | null;
   role: Role;
   testerDays: number[];
-  hasAccount: boolean; // true = protégé par un mot de passe (connectable sur d'autres appareils)
+  hasAccount: boolean; // true = protégé par un mot de passe ou Google (connectable sur d'autres appareils)
+  authProvider: AuthProvider | null; // comment le joueur est connecté
+  oauthError: string | null; // retour de Google refusé (affiché sur l'écran de connexion)
   offline: boolean; // serveur injoignable : on joue sur le dernier état connu, les parties partiront plus tard
   passwordSetupFailed: boolean; // le mot de passe choisi à l'inscription n'a pas pu être enregistré
   currentDay: number; // 0 = saison pas commencée, 1..24, 25 = saison terminée (vient du serveur)
   hints: number;
   days: Record<number, DayState>;
+  avatar: string | null; // avatar choisi (clé de constants/cosmetics.ts)
+  title: string | null; // titre choisi
+  streakRewards: number; // nombre de hints de série gagnés depuis l'ouverture (pour afficher un message)
 
   // Lecture
   canPlay: (day: number) => boolean;
@@ -53,6 +65,9 @@ interface GameStore {
   init: () => Promise<void>;
   refresh: () => Promise<void>;
   register: (username: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  createGoogleProfile: (username: string) => Promise<void>; // 1re connexion Google : choisir son pseudo
+  linkGoogle: () => Promise<void>; // compte pseudo + mot de passe : lier un compte Google
   protectAccount: (password: string) => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -62,6 +77,7 @@ interface GameStore {
   finishAttempt: (day: number, score: number, success: boolean) => void;
   useHint: () => void;
   setCurrentDay: (day: number) => void;
+  setCosmetics: (avatar: string | null, title: string | null) => Promise<void>;
 }
 
 export const FRAGMENT_THRESHOLD = 12;
@@ -103,6 +119,8 @@ export const useGameStore = create<GameStore>((set, get) => {
       currentDay: state.current_day,
       hints: state.hints,
       days: toDays(state.progress),
+      avatar: state.profile?.avatar ?? null,
+      title: state.profile?.title ?? null,
     });
 
   const sendAttempt = (attempt: PendingAttempt) => {
@@ -112,6 +130,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         set((state) => ({
           currentDay: result.current_day,
           hints: result.hints,
+          streakRewards: state.streakRewards + (result.streak_reward ? 1 : 0),
           days: {
             ...state.days,
             [result.progress.day]: {
@@ -142,11 +161,16 @@ export const useGameStore = create<GameStore>((set, get) => {
     role: 'player',
     testerDays: [],
     hasAccount: false,
+    authProvider: null,
+    oauthError: null,
     offline: false,
     passwordSetupFailed: false,
     currentDay: 0,
     hints: 0,
     days: {},
+    avatar: null,
+    title: null,
+    streakRewards: 0,
 
     canPlay: (day) => day === get().currentDay,
 
@@ -166,12 +190,15 @@ export const useGameStore = create<GameStore>((set, get) => {
     init: async () => {
       set({ status: 'loading', errorMessage: null });
       try {
+        // Retour de Google : la session Google remplace la session anonyme de l'appareil
+        const oauthError = await completeOAuthRedirect();
+        set({ oauthError });
         await ensureSession();
         await flushPendingAttempts();
         const state = await fetchPlayerState();
         applyServerState(state);
         const hasAccount = await hasProtectedAccount();
-        set({ hasAccount, offline: false });
+        set({ hasAccount, authProvider: await getAuthProvider(), offline: false });
         saveLastState(state, hasAccount);
       } catch (error) {
         // Pas de réseau : l'appli s'ouvre quand même sur le dernier état connu de ce joueur
@@ -219,6 +246,25 @@ export const useGameStore = create<GameStore>((set, get) => {
       set({ hasAccount: passwordSaved, passwordSetupFailed: !passwordSaved });
     },
 
+    // Connexion avec Google : départ vers Google, la suite se fait au retour (init)
+    signInWithGoogle: async () => {
+      set({ oauthError: null });
+      await apiSignInWithGoogle();
+    },
+
+    // Lier Google à un compte pseudo + mot de passe : départ vers Google, la suite se fait au retour (init)
+    linkGoogle: async () => {
+      set({ oauthError: null });
+      await linkGoogleAccount();
+    },
+
+    // Première connexion avec Google : le compte existe (Google), il ne manque que le pseudo
+    createGoogleProfile: async (username) => {
+      const state = await createProfile(username, getDeviceTimezone());
+      applyServerState(state);
+      set({ hasAccount: true, authProvider: 'google', passwordSetupFailed: false });
+    },
+
     // Ajoute un mot de passe au joueur actuel (même joueur : la progression est gardée)
     protectAccount: async (password) => {
       const username = get().username;
@@ -235,16 +281,18 @@ export const useGameStore = create<GameStore>((set, get) => {
 
     // Déconnexion (seulement proposée pour un compte protégé) : repart sur un nouveau joueur anonyme
     logout: async () => {
+      await disablePush().catch(() => {}); // cet appareil ne reçoit plus les notifications de l'ancien compte
       await apiLogout();
-      set({ days: {}, hints: 0, username: null, timezone: null, role: 'player', testerDays: [], hasAccount: false, offline: false });
+      set({ days: {}, hints: 0, username: null, timezone: null, role: 'player', testerDays: [], hasAccount: false, authProvider: null, offline: false });
       clearLastState(); // l'état gardé hors ligne était celui de l'ancien compte
       await get().init();
     },
 
     // Suppression définitive du compte (RGPD), puis retour à l'écran d'inscription
     deleteAccount: async () => {
+      await disablePush().catch(() => {});
       await deleteMyAccount();
-      set({ days: {}, hints: 0, username: null, timezone: null, role: 'player', testerDays: [], hasAccount: false, offline: false });
+      set({ days: {}, hints: 0, username: null, timezone: null, role: 'player', testerDays: [], hasAccount: false, authProvider: null, offline: false });
       clearLastState(); // l'état gardé hors ligne était celui de l'ancien compte
       await get().init();
     },
@@ -278,5 +326,17 @@ export const useGameStore = create<GameStore>((set, get) => {
     },
 
     setCurrentDay: (day) => set({ currentDay: day }),
+
+    // Avatar et titre : affichés tout de suite, puis enregistrés (en cas d'échec, on remet l'ancien choix)
+    setCosmetics: async (avatar, title) => {
+      const previous = { avatar: get().avatar, title: get().title };
+      set({ avatar, title });
+      try {
+        await apiSetCosmetics(avatar, title);
+      } catch (error) {
+        set(previous);
+        throw error;
+      }
+    },
   };
 });

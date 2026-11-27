@@ -7,6 +7,7 @@ import { FragmentProgress } from '../../components/FragmentProgress';
 import { Snowfall } from '../../components/Snowfall';
 import { LanguageButton } from '../../components/LanguageToggle';
 import { SoundToggle } from '../../components/SoundToggle';
+import { StreakCard } from '../../components/StreakCard';
 import { RecapInvite } from '../../components/RecapInvite';
 import { SurveyInvite } from '../../components/SurveyInvite';
 import { TesterWelcome } from '../../components/TesterWelcome';
@@ -82,6 +83,9 @@ export default function CalendarScreen() {
 
       {/* À partir du 25 décembre : le récap de la saison, en haut de l'accueil */}
       <RecapInvite place="home" />
+
+      {/* Série du joueur et compte à rebours avant la prochaine case */}
+      <StreakCard />
 
       <FragmentProgress fragments={fragments} />
 

@@ -72,6 +72,20 @@ export function WelcomeInfoModal({ visible, onClose }: { visible: boolean; onClo
       ),
     },
     {
+      icon: '🔥',
+      text: tr(
+        'Gagne plusieurs jours d’affilée : ta série grandit, et tous les 5 jours elle te rapporte un hint. Gagne des badges pour débloquer des avatars et des titres, visibles par tous au classement.',
+        'Win several days in a row: your streak grows, and every 5 days it earns you a hint. Earn badges to unlock avatars and titles everyone can see on the leaderboard.'
+      ),
+    },
+    {
+      icon: '⚔️',
+      text: tr(
+        'Défie un ami après chaque partie (il reçoit un lien avec ton score à battre), et participe au défi du week-end dans l’onglet Jeux.',
+        'Challenge a friend after each game (they get a link with your score to beat), and join the weekend challenge in the Games tab.'
+      ),
+    },
+    {
       icon: '📜',
       text: tr(
         'Le 25 décembre, découvre le récap de ta saison (tes meilleurs jeux, ceux qui t’ont donné du fil à retordre) et partage-le !',

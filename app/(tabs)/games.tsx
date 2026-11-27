@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ARCADE_GAMES, ArcadeGame, arcadeRecord, SUDOKU_LEVELS } from '../../constants/arcade';
 import { pageColumn } from '../../constants/layout';
+import { WeekendChallengeCard } from '../../components/WeekendChallenge';
 import { useI18n } from '../../services/i18n';
 import { BOSS_DAY, useGameStore } from '../../store/gameStore';
 import { useRecordsStore } from '../../store/recordsStore';
@@ -41,6 +42,9 @@ export default function GamesScreen() {
           'Your unlocked games, to replay as much as you like: endless or level by level, to beat your record. No leaderboard points here.'
         )}
       </Text>
+
+      {/* Défi du week-end (du samedi au dimanche soir) : son propre classement */}
+      <WeekendChallengeCard />
 
       {unlocked.length === 0 ? (
         <View style={styles.empty}>

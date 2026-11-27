@@ -17,6 +17,9 @@ import { dayRecordKey, useRecordsStore } from '../../store/recordsStore';
 import { CONTENT_WIDTH, pageColumn } from '../../constants/layout';
 import { BONUS_MAX_POINTS, DAY_SCORE_INFO, dayPoints, DayPoints, WIN_MAX_POINTS, WIN_MIN_POINTS } from '../../constants/scoring';
 import { ScoreRules } from '../ScoreRules';
+import { siteUrl } from '../../services/share';
+import { drawChallengeCard, shareCard } from '../../services/shareCard';
+import { useAchievementsStore } from '../../store/achievementsStore';
 import { GameResult } from './types';
 
 interface GameWrapperProps {
@@ -29,10 +32,27 @@ interface GameWrapperProps {
   recordKey?: string; // clé du record personnel (par défaut : le jeu du jour)
   recordFloor?: number; // record déjà établi ailleurs (calendrier...) à prendre en compte
   introExtra?: React.ReactNode; // contenu en plus sous le tutoriel de l'intro (ex. records entre amis)
+  challenge?: { score: number; from: string } | null; // défi reçu d'un ami (lien partagé) : score à battre
+  challengePath?: string; // page du jeu à mettre dans le lien de défi (par défaut : /game/<jour>)
+  onResult?: (result: GameResult) => void; // appelé à la fin de chaque partie (ex. défi du week-end)
   children: (props: { onGameEnd: (result: GameResult) => void; hintsAvailable: number; onUseHint: () => void; isStarted: boolean }) => React.ReactNode;
 }
 
-export function GameWrapper({ day, fragmentName, fragmentIcon, storyIntro, tutorial, arcade = false, recordKey, recordFloor = 0, introExtra, children }: GameWrapperProps) {
+export function GameWrapper({
+  day,
+  fragmentName,
+  fragmentIcon,
+  storyIntro,
+  tutorial,
+  arcade = false,
+  recordKey,
+  recordFloor = 0,
+  introExtra,
+  challenge,
+  challengePath,
+  onResult,
+  children,
+}: GameWrapperProps) {
   const insets = useSafeAreaInsets();
   const { tr, l } = useI18n();
   // Haut de la zone de jeu (sous l'en-tête) : le jeu préchargé pendant l'intro est placé exactement là,
@@ -53,6 +73,10 @@ export function GameWrapper({ day, fragmentName, fragmentIcon, storyIntro, tutor
   const [recordInfo, setRecordInfo] = useState<{ previous: number; isNew: boolean } | null>(null);
   // Détail du score : partie normale (plafonnée à 2 000) + temps additionnel
   const [scoreDetail, setScoreDetail] = useState<DayPoints | null>(null);
+  // Partage du défi à un ami : copié (ordi) ou erreur
+  const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'downloaded' | 'error'>('idle');
+  const setFlag = useAchievementsStore((state) => state.setFlag);
+  const challenger = challenge ? challenge.from || tr('Un ami', 'A friend') : '';
 
   // Hints de test déjà utilisés sur ce jour (partie reprise après être sorti) : on ne repart pas à 3
   useEffect(() => {
@@ -94,6 +118,11 @@ export function GameWrapper({ day, fragmentName, fragmentIcon, storyIntro, tutor
     useRecordsStore.getState().submit(key, gameResult.score);
     setRecordInfo({ previous, isNew: gameResult.score > previous && gameResult.score > 0 });
     if (!isPractice) finishAttempt(day, gameResult.score, gameResult.success);
+    // Badges : la vraie case du jour jouée entre minuit et 1 h ; défi d'un ami battu
+    if (!isPractice && !isTestMode && new Date().getHours() === 0) setFlag('night_owl');
+    if (challenge && gameResult.score > challenge.score) setFlag('challenge_won');
+    setShareStatus('idle');
+    onResult?.(gameResult);
     // Le son "fragment" est réservé aux vrais fragments ; en entraînement, simple son de victoire
     if (!gameResult.success) playSfx('failure');
     else if (isPractice) playSfx('victory');
@@ -197,6 +226,35 @@ export function GameWrapper({ day, fragmentName, fragmentIcon, storyIntro, tutor
     else router.replace(home);
   };
 
+  // Défier un ami : lien vers ce jeu avec mon score à battre
+  const handleChallenge = async () => {
+    if (!result) return;
+    const origin = siteUrl();
+    const path = challengePath ?? `/game/${day}`;
+    const link = origin ? `${origin}${path}?defi=${result.score}&de=${encodeURIComponent(username ?? '')}` : '';
+    const where = arcade ? `« ${fragmentName} »` : tr(`« ${fragmentName} » (jour ${day})`, `“${fragmentName}” (day ${day})`);
+    const text = tr(
+      `⚔️ Défi AdventQuest : j’ai fait ${result.score} pts sur ${where}. Tu fais mieux ?`,
+      `⚔️ AdventQuest challenge: I scored ${result.score} pts on ${where}. Can you beat it?`
+    ) + (link ? `\n${link}` : '');
+    // Une image du défi (score en grand) + le texte avec le lien
+    const outcome = await shareCard(
+      () =>
+        drawChallengeCard({
+          title: tr('⚔️ Défi !', '⚔️ Challenge!'),
+          intro: tr(`${username ?? 'Un ami'} a fait`, `${username ?? 'A friend'} scored`),
+          score: `${result.score} pts`,
+          game: arcade ? `${fragmentIcon} ${fragmentName}` : tr(`${fragmentIcon} ${fragmentName} (jour ${day})`, `${fragmentIcon} ${fragmentName} (day ${day})`),
+          question: tr('Tu fais mieux ?', 'Can you beat it?'),
+          footer: origin ? origin.replace(/^https?:\/\//, '') : 'AdventQuest',
+        }),
+      text,
+      'adventquest-defi.png'
+    );
+    if (outcome === 'shared' || outcome === 'copied' || outcome === 'downloaded') setFlag('challenger');
+    setShareStatus(outcome === 'copied' || outcome === 'downloaded' || outcome === 'error' ? outcome : 'idle');
+  };
+
   const handleBackToCalendar = () => {
     if (phase === 'playing') {
       pendingActionRef.current = null;
@@ -288,6 +346,13 @@ export function GameWrapper({ day, fragmentName, fragmentIcon, storyIntro, tutor
 
           {tutorial && <GameTutorial tutorial={tutorial} extra={!arcade ? <ScoreRules day={day} /> : undefined} />}
           {introExtra}
+
+          {challenge && (
+            <View style={styles.challengeBanner}>
+              <Text style={styles.challengeTitle}>{tr(`⚔️ ${challenger} te défie !`, `⚔️ ${challenger} challenges you!`)}</Text>
+              <Text style={styles.challengeText}>{tr(`Score à battre : ${challenge.score} pts`, `Score to beat: ${challenge.score} pts`)}</Text>
+            </View>
+          )}
 
           {isTestMode && (
             <View style={[styles.practiceBanner, styles.testBanner]}>
@@ -399,6 +464,16 @@ export function GameWrapper({ day, fragmentName, fragmentIcon, storyIntro, tutor
                 : tr(`🏆 Ton record : ${recordInfo.previous}`, `🏆 Your best: ${recordInfo.previous}`)}
             </Text>
           )}
+          {challenge && (
+            <Text style={[styles.challengeResult, result.score > challenge.score && styles.challengeWon]}>
+              {result.score > challenge.score
+                ? tr(`🏅 Défi relevé : tu bats ${challenger} (${challenge.score} pts) !`, `🏅 Challenge met: you beat ${challenger} (${challenge.score} pts)!`)
+                : tr(
+                    `⚔️ Encore ${challenge.score - result.score + 1} pts pour battre ${challenger}`,
+                    `⚔️ ${challenge.score - result.score + 1} more pts to beat ${challenger}`
+                  )}
+            </Text>
+          )}
           {isPractice && <Text style={styles.practiceText}>{tr('Entraînement — score non enregistré', 'Practice — score not saved')}</Text>}
           {isTestMode && <Text style={styles.practiceText}>{tr('🧪 Mode test — score enregistré', '🧪 Test mode — score saved')}</Text>}
 
@@ -418,6 +493,20 @@ export function GameWrapper({ day, fragmentName, fragmentIcon, storyIntro, tutor
               <Pressable style={styles.retryButton} onPress={handleRetry}>
                 <Text style={styles.retryButtonText}>{tr('↩ Rejouer', '↩ Play again')}</Text>
               </Pressable>
+            )}
+            {result.score > 0 && (
+              <Pressable style={styles.challengeButton} onPress={handleChallenge} accessibilityRole="button">
+                <Text style={styles.challengeButtonText}>{tr('⚔️ Défier un ami', '⚔️ Challenge a friend')}</Text>
+              </Pressable>
+            )}
+            {shareStatus === 'downloaded' && (
+              <Text style={styles.shareInfo}>{tr('✅ Image téléchargée et défi copié : envoie-les à un ami !', '✅ Image downloaded and challenge copied: send them to a friend!')}</Text>
+            )}
+            {shareStatus === 'copied' && (
+              <Text style={styles.shareInfo}>{tr('✅ Défi copié ! Colle-le à un ami.', '✅ Challenge copied! Paste it to a friend.')}</Text>
+            )}
+            {shareStatus === 'error' && (
+              <Text style={styles.shareError}>{tr('Partage impossible sur cet appareil.', 'Sharing isn’t available on this device.')}</Text>
             )}
             <Pressable style={styles.backButton} onPress={handleBackToCalendar}>
               <Text style={styles.backButtonText}>{arcade ? tr('Retour aux jeux', 'Back to the games') : tr('Retour au calendrier', 'Back to the calendar')}</Text>
@@ -585,6 +674,58 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#fbbf24',
     marginTop: 4,
+  },
+  challengeBanner: {
+    marginTop: 14,
+    backgroundColor: '#3a1414',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#f87171',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    gap: 2,
+  },
+  challengeTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#fecaca',
+  },
+  challengeText: {
+    fontSize: 13,
+    color: '#fde2e2',
+  },
+  challengeResult: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#fca5a5',
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  challengeWon: {
+    color: '#34d399',
+  },
+  challengeButton: {
+    backgroundColor: '#7f1d1d',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#f87171',
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  challengeButtonText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  shareInfo: {
+    fontSize: 12,
+    color: '#34d399',
+    textAlign: 'center',
+  },
+  shareError: {
+    fontSize: 12,
+    color: '#f87171',
+    textAlign: 'center',
   },
   record: {
     fontSize: 13,

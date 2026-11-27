@@ -1,5 +1,7 @@
 import { router } from 'expo-router';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { isZoneComplete } from '../../constants/badges';
+import { AVATARS } from '../../constants/cosmetics';
 import { DAYS_CONFIG } from '../../constants/days';
 import { CALENDAR_PADDING, WIDE_BREAKPOINT, WIDE_CELL_GAP, WIDE_CELL_SIZE } from '../../constants/layout';
 import { ZONES } from '../../constants/zones';
@@ -20,13 +22,22 @@ export function Calendar() {
         const zoneDays = DAYS_CONFIG.filter((config) => config.day >= zone.firstDay && config.day <= zone.lastDay);
         const isCurrentZone = currentDay >= zone.firstDay && currentDay <= zone.lastDay;
         const isFutureZone = currentDay < zone.firstDay;
+        // Zone terminée (tous ses jours gagnés) : en-tête doré, cases encadrées d'or, et la récompense débloquée
+        const isComplete = isZoneComplete(days, zone.id);
+        const reward = AVATARS.find((avatar) => avatar.badge === `zone_${zone.id}`);
 
         return (
           <View key={zone.id} style={styles.zone}>
-            <View style={[styles.zoneHeader, isCurrentZone && styles.zoneHeaderCurrent]}>
-              <Text style={[styles.zoneName, isFutureZone && styles.zoneNameFuture]}>
+            <View style={[styles.zoneHeader, isCurrentZone && styles.zoneHeaderCurrent, isComplete && styles.zoneHeaderComplete]}>
+              <Text style={[styles.zoneName, isFutureZone && styles.zoneNameFuture, isComplete && styles.zoneNameComplete]}>
                 {zone.icon} {l(zone.name)}
+                {isComplete ? '  👑' : ''}
               </Text>
+              {isComplete && (
+                <Text style={styles.zoneReward}>
+                  {tr('Zone terminée ! Récompense : avatar', 'Zone complete! Reward: avatar')} {reward?.emoji ?? '✨'}
+                </Text>
+              )}
               <Text style={styles.zoneDays}>
                 {zone.firstDay === zone.lastDay ? `${tr('Jour', 'Day')} ${zone.firstDay}` : `${tr('Jours', 'Days')} ${zone.firstDay}–${zone.lastDay}`}
               </Text>
@@ -34,7 +45,7 @@ export function Calendar() {
               {isCurrentZone && <Text style={styles.zoneBanner}>{l(zone.banner)}</Text>}
             </View>
 
-            <View style={[styles.grid, isWide && styles.gridWide]}>
+            <View style={[styles.grid, isWide && styles.gridWide, isComplete && styles.gridComplete]}>
               {zoneDays.map((config) => {
                 const dayState = days[config.day];
                 const status = dayState?.fragmentWon
@@ -91,6 +102,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,
+  },
+  zoneHeaderComplete: {
+    backgroundColor: '#2a2208',
+    borderColor: '#fbbf24',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+  },
+  zoneNameComplete: {
+    color: '#fbbf24',
+  },
+  zoneReward: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#fde68a',
+    marginTop: 4,
+  },
+  gridComplete: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#fbbf2466',
+    padding: 6,
   },
   zoneName: {
     fontSize: 14,

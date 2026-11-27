@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pageColumn } from '../constants/layout';
 import { fetchLeaderboard, getMyUserId } from '../services/api';
 import { useI18n } from '../services/i18n';
 import { buildRecap, recapShareText } from '../services/recap';
+import { siteUrl } from '../services/share';
+import { drawRecapCard, shareCard } from '../services/shareCard';
 import { useGameStore } from '../store/gameStore';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -18,7 +20,7 @@ export default function RecapScreen() {
   const username = useGameStore((state) => state.username);
   const recap = useMemo(() => buildRecap(days), [days]);
   const [rank, setRank] = useState<number | null>(null);
-  const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'downloaded' | 'error'>('idle');
 
   // Place au classement général (si le joueur est dans les 500 premiers)
   useEffect(() => {
@@ -34,27 +36,29 @@ export default function RecapScreen() {
     };
   }, []);
 
+  // Partage : une image du récap (pour les stories / posts) + le texte avec la grille et le lien
   const handleShare = async () => {
-    const url = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null;
+    const url = siteUrl();
     const text = recapShareText(recap, { lang, locale, rank, url });
-    try {
-      if (Platform.OS !== 'web') {
-        await Share.share({ message: text });
-        return;
-      }
-      // Navigateur : menu de partage du téléphone si disponible, sinon copie dans le presse-papiers
-      const nav = navigator as Navigator & { share?: (data: { text: string; title?: string }) => Promise<void> };
-      if (nav.share) {
-        await nav.share({ title: 'AdventQuest', text });
-        return;
-      }
-      await navigator.clipboard.writeText(text);
-      setShareStatus('copied');
-    } catch (error) {
-      // Partage annulé par le joueur : rien à signaler
-      if (error instanceof Error && error.name === 'AbortError') return;
-      setShareStatus('error');
-    }
+    const top = recap.best[0];
+    const outcome = await shareCard(
+      () =>
+        drawRecapCard({
+          title: tr('Ma saison AdventQuest', 'My AdventQuest season'),
+          username: username ?? '',
+          bigLine: `❤️‍🔥 ${recap.fragments} / 24 ${tr('fragments', 'shards')}`,
+          subLine: `${recap.totalPoints.toLocaleString(locale)} pts${rank ? ` · 🏆 ${rank}${lang === 'fr' ? (rank === 1 ? 'er' : 'e') : ''}` : ''}`,
+          grid: recap.grid,
+          lines: [
+            ...(top ? [`⭐ ${l(top.game)} · ${top.bestScore.toLocaleString(locale)} pts`] : []),
+            ...(recap.toughest ? [`💪 ${l(recap.toughest.game)} · ${recap.toughest.attempts} ${tr('essais', 'tries')}`] : []),
+          ],
+          footer: url ? url.replace(/^https?:\/\//, '') : 'AdventQuest',
+        }),
+      text,
+      'adventquest-recap.png'
+    );
+    setShareStatus(outcome === 'copied' || outcome === 'downloaded' || outcome === 'error' ? outcome : 'idle');
   };
 
   const nothingPlayed = recap.daysPlayed === 0;
@@ -135,6 +139,9 @@ export default function RecapScreen() {
             <Pressable style={styles.shareButton} onPress={handleShare} accessibilityRole="button">
               <Text style={styles.shareButtonText}>{tr('📤 Partager mon récap', '📤 Share my recap')}</Text>
             </Pressable>
+            {shareStatus === 'downloaded' && (
+              <Text style={styles.shareInfo}>{tr('✅ Image téléchargée et texte copié : à toi de poster !', '✅ Image downloaded and text copied: post away!')}</Text>
+            )}
             {shareStatus === 'copied' && (
               <Text style={styles.shareInfo}>{tr('✅ Copié ! Colle-le où tu veux.', '✅ Copied! Paste it wherever you like.')}</Text>
             )}

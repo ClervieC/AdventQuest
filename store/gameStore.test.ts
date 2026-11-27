@@ -26,10 +26,16 @@ jest.mock('../services/api', () => {
     loginWithUsername: jest.fn(() => Promise.resolve()),
     logout: jest.fn(() => Promise.resolve()),
     deleteMyAccount: jest.fn(() => Promise.resolve()),
+    completeOAuthRedirect: jest.fn(() => Promise.resolve(null)),
+    getAuthProvider: jest.fn(() => Promise.resolve('anonymous')),
+    signInWithGoogle: jest.fn(() => Promise.resolve()),
+    linkGoogleAccount: jest.fn(() => Promise.resolve()),
+    setCosmetics: jest.fn(() => Promise.resolve()),
   };
 });
 // Réglages de l'appareil (langue) : stockage en mémoire
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+jest.mock('../services/push', () => ({ disablePush: jest.fn(() => Promise.resolve()) }));
 jest.mock('../services/pendingAttempts', () => ({
   loadPendingAttempts: jest.fn(() => Promise.resolve([])),
   savePendingAttempts: jest.fn(() => Promise.resolve()),
@@ -384,5 +390,32 @@ describe('gameStore - rôles et suppression de compte', () => {
     expect(state.days).toEqual({});
     expect(state.role).toBe('player');
     expect(state.status).toBe('needs_profile');
+  });
+});
+
+describe('gameStore - connexion avec Google', () => {
+  test('retour de Google sans profil : on demande seulement le pseudo, puis le compte est prêt et protégé', async () => {
+    mockedApi.getAuthProvider.mockResolvedValueOnce('google');
+    mockedApi.hasProtectedAccount.mockResolvedValueOnce(true);
+    mockedApi.fetchPlayerState.mockResolvedValueOnce({ profile: null, current_day: 3, hints: 0, progress: [] });
+    await useGameStore.getState().init();
+    expect(mockedApi.completeOAuthRedirect).toHaveBeenCalled();
+    expect(useGameStore.getState()).toMatchObject({ status: 'needs_profile', authProvider: 'google' });
+
+    mockedApi.createProfile.mockResolvedValueOnce({
+      profile: { id: 'g', username: 'Lutine', timezone: 'Europe/Paris' },
+      current_day: 3,
+      hints: 1,
+      progress: [],
+    });
+    await useGameStore.getState().createGoogleProfile('Lutine');
+    expect(useGameStore.getState()).toMatchObject({ status: 'ready', username: 'Lutine', hasAccount: true, authProvider: 'google' });
+  });
+
+  test('retour de Google refusé : l’erreur est gardée pour l’écran de connexion', async () => {
+    mockedApi.completeOAuthRedirect.mockResolvedValueOnce('access_denied');
+    mockedApi.fetchPlayerState.mockResolvedValueOnce({ profile: null, current_day: 3, hints: 0, progress: [] });
+    await useGameStore.getState().init();
+    expect(useGameStore.getState().oauthError).toBe('access_denied');
   });
 });

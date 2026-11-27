@@ -4,11 +4,14 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, Text
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { LegalLinks } from '../../components/Legal';
+import { BadgesSection, LookPicker } from '../../components/Badges';
+import { PushSettings } from '../../components/PushSettings';
+import { avatarEmoji, titleLabel } from '../../constants/cosmetics';
 import { RecapInvite } from '../../components/RecapInvite';
 import { SurveyInvite } from '../../components/SurveyInvite';
 import { TesterInfoModal } from '../../components/TesterWelcome';
 import { WelcomeInfoModal } from '../../components/WelcomeIntro';
-import { ApiError } from '../../services/api';
+import { ApiError, googleSignInAvailable } from '../../services/api';
 import { Localized, useI18n } from '../../services/i18n';
 import { pageColumn } from '../../constants/layout';
 import { FRAGMENT_THRESHOLD, useGameStore } from '../../store/gameStore';
@@ -17,8 +20,9 @@ const MIN_PASSWORD_LENGTH = 6;
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { tr, locale } = useI18n();
-  const { username, timezone, hints, days, totalFragments, role, testerDays } = useGameStore();
+  const { tr, l, locale } = useI18n();
+  const { username, timezone, hints, days, totalFragments, role, testerDays, avatar, title } = useGameStore();
+  const myTitle = titleLabel(title);
   const fragments = totalFragments();
   const [testerInfoOpen, setTesterInfoOpen] = useState(false);
   const [welcomeInfoOpen, setWelcomeInfoOpen] = useState(false);
@@ -27,7 +31,11 @@ export default function ProfileScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={[styles.container, pageColumn(20), { paddingTop: insets.top + 24 }]}>
       <Image source={require('../../assets/images/logo.png')} style={styles.logo} resizeMode="contain" />
-      <Text style={styles.title}>{username ?? tr('Gardien des Fêtes', 'Keeper of the Holidays')}</Text>
+      <Text style={styles.title}>
+        {avatarEmoji(avatar) ? `${avatarEmoji(avatar)} ` : ''}
+        {username ?? tr('Gardien des Fêtes', 'Keeper of the Holidays')}
+      </Text>
+      {myTitle && <Text style={styles.playerTitle}>{l(myTitle)}</Text>}
       {role !== 'player' && (
         <Text style={styles.roleBadge}>
           {role === 'admin'
@@ -76,6 +84,13 @@ export default function ProfileScreen() {
         </Text>
       )}
 
+      {/* Notifications push : « ta case est ouverte », rappel de série */}
+      <PushSettings />
+
+      {/* Badges, et l'avatar / le titre qu'ils débloquent pour le classement */}
+      <BadgesSection />
+      <LookPicker />
+
       <View style={styles.survey}>
         <RecapInvite place="profile" />
         <SurveyInvite place="profile" />
@@ -115,7 +130,9 @@ const ACCOUNT_ERRORS: Partial<Record<string, Localized>> = {
 
 // Compte : protéger par un mot de passe (pour jouer sur plusieurs appareils), ou se déconnecter
 function AccountSection() {
-  const { username, hasAccount, passwordSetupFailed, protectAccount, logout } = useGameStore();
+  const { username, hasAccount, passwordSetupFailed, protectAccount, logout, authProvider, linkGoogle, oauthError } = useGameStore();
+  const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState(false);
   const { tr, l } = useI18n();
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -142,6 +159,18 @@ function AccountSection() {
     setBusy(false);
   };
 
+  // Lier un compte Google à ce compte pseudo + mot de passe (départ vers Google, retour sur le Profil)
+  const handleLinkGoogle = async () => {
+    setLinking(true);
+    setLinkError(false);
+    try {
+      await linkGoogle();
+    } catch {
+      setLinkError(true);
+      setLinking(false);
+    }
+  };
+
   const handleLogout = async () => {
     setBusy(true);
     await logout();
@@ -152,11 +181,46 @@ function AccountSection() {
       <View style={styles.accountCard}>
         <Text style={styles.accountTitle}>{tr('🔒 Compte protégé', '🔒 Protected account')}</Text>
         <Text style={styles.accountText}>
-          {tr(
-            `Sur un autre téléphone ou ordinateur, choisis « J’ai déjà un compte » et connecte-toi avec le pseudo « ${username} » et ton mot de passe.`,
-            `On another phone or computer, choose “I already have an account” and log in with the username “${username}” and your password.`
-          )}
+          {authProvider === 'google'
+            ? tr(
+                'Connecté avec Google. Sur un autre téléphone ou ordinateur, touche « Continuer avec Google » avec le même compte Google.',
+                'Signed in with Google. On another phone or computer, tap “Continue with Google” with the same Google account.'
+              )
+            : authProvider === 'linked'
+            ? tr(
+                `Compte lié à Google ✅ Sur un autre appareil, touche « Continuer avec Google », ou connecte-toi avec le pseudo « ${username} » et ton mot de passe.`,
+                `Account linked to Google ✅ On another device, tap “Continue with Google”, or log in with the username “${username}” and your password.`
+              )
+            : tr(
+                `Sur un autre téléphone ou ordinateur, choisis « J’ai déjà un compte » et connecte-toi avec le pseudo « ${username} » et ton mot de passe.`,
+                `On another phone or computer, choose “I already have an account” and log in with the username “${username}” and your password.`
+              )}
         </Text>
+        {/* Compte pseudo + mot de passe : lier Google pour se connecter en un clic (même joueur, même progression) */}
+        {authProvider === 'password' && googleSignInAvailable && (
+          <View style={styles.linkBox}>
+            <Text style={styles.accountText}>
+              {tr(
+                'Lie ton compte Google pour te connecter en un clic, sans retenir ton mot de passe. Ta progression ne change pas.',
+                'Link your Google account to sign in with one tap, without remembering your password. Your progress stays the same.'
+              )}
+            </Text>
+            <Pressable style={styles.googleButton} onPress={handleLinkGoogle} disabled={linking} accessibilityRole="button">
+              {linking ? (
+                <ActivityIndicator color="#1f2937" />
+              ) : (
+                <Text style={styles.googleButtonText}>{tr('🔗 Lier mon compte Google', '🔗 Link my Google account')}</Text>
+              )}
+            </Pressable>
+            {(linkError || oauthError) && (
+              <Text style={styles.error}>
+                {oauthError && /already|exist/i.test(oauthError)
+                  ? tr('Ce compte Google est déjà utilisé par un autre joueur.', 'This Google account is already used by another player.')
+                  : tr('Impossible de lier le compte Google, réessaie.', 'Couldn’t link the Google account, try again.')}
+              </Text>
+            )}
+          </View>
+        )}
         {!confirmLogout ? (
           <Pressable style={styles.secondaryButton} onPress={() => setConfirmLogout(true)}>
             <Text style={styles.secondaryButtonText}>{tr('Se déconnecter', 'Log out')}</Text>
@@ -364,6 +428,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#fff',
   },
+  playerTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#c4b5fd',
+    marginTop: 2,
+  },
   stats: {
     flexDirection: 'row',
     gap: 10,
@@ -411,6 +481,22 @@ const styles = StyleSheet.create({
     borderColor: '#5b45a0',
     padding: 16,
     gap: 10,
+  },
+  linkBox: {
+    gap: 8,
+    marginTop: 4,
+    marginBottom: 4,
+  },
+  googleButton: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  googleButtonText: {
+    color: '#1f2937',
+    fontSize: 14,
+    fontWeight: '700',
   },
   accountTitle: {
     fontSize: 15,

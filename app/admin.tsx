@@ -10,6 +10,8 @@ import {
   AdminUser,
   adminListFeedback,
   adminListSeasonSurveys,
+  AdminStats,
+  fetchAdminStats,
   adminListUsers,
   adminResetProgress,
   adminResetSeason,
@@ -23,6 +25,7 @@ import {
 import { COME_BACK_LABELS, gameLabel, SURVEY_WISHES } from '../constants/survey';
 import { pageColumn } from '../constants/layout';
 import { Localized, useI18n } from '../services/i18n';
+import { AdminStatsTab } from '../components/AdminStats';
 import { useGameStore } from '../store/gameStore';
 
 const ROLE_LABELS: Record<Role, Localized> = {
@@ -80,13 +83,15 @@ export default function AdminScreen() {
   const insets = useSafeAreaInsets();
   const { tr } = useI18n();
   const role = useGameStore((state) => state.role);
-  const [tab, setTab] = useState<'users' | 'feedback' | 'survey'>('users');
+  const [tab, setTab] = useState<'users' | 'feedback' | 'survey' | 'stats'>('users');
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [feedback, setFeedback] = useState<FeedbackEntry[] | null>(null);
   const [myId, setMyId] = useState<string | null>(null);
   // null = pas encore chargé ; 'unavailable' = la table du sondage n'existe pas encore (SQL pas lancé)
   const [surveys, setSurveys] = useState<SeasonSurveyEntry[] | 'unavailable' | null>(null);
   const [error, setError] = useState(false);
+  // null = pas encore chargé ; 'unavailable' = migration des statistiques pas encore lancée
+  const [stats, setStats] = useState<AdminStats | 'unavailable' | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -97,6 +102,7 @@ export default function AdminScreen() {
       setError(false);
       // Chargé à part : si la migration du sondage n'est pas encore passée, le reste de l'admin marche quand même
       setSurveys(await adminListSeasonSurveys().catch(() => 'unavailable' as const));
+      setStats(await fetchAdminStats().catch(() => 'unavailable' as const));
     } catch {
       setError(true);
     }
@@ -150,6 +156,9 @@ export default function AdminScreen() {
             {tr('📊 Sondage', '📊 Survey')} ({Array.isArray(surveys) ? surveys.length : '…'})
           </Text>
         </Pressable>
+        <Pressable onPress={() => setTab('stats')} style={[styles.segment, tab === 'stats' && styles.segmentActive]}>
+          <Text style={[styles.segmentText, tab === 'stats' && styles.segmentTextActive]}>{tr('📈 Stats', '📈 Stats')}</Text>
+        </Pressable>
       </View>
 
       {error && <Text style={styles.error}>{tr('Chargement impossible. Vérifie ta connexion.', 'Couldn’t load. Check your connection.')}</Text>}
@@ -168,6 +177,17 @@ export default function AdminScreen() {
         </View>
       )}
       {tab === 'survey' && Array.isArray(surveys) && <SurveyTab entries={surveys} pull={pull} />}
+      {tab === 'stats' && stats === 'unavailable' && (
+        <View style={styles.column}>
+          <Text style={styles.empty}>
+            {tr(
+              'Statistiques indisponibles : lance d’abord le SQL 20261127000000_score_cap_admin_stats.sql dans Supabase.',
+              'Stats unavailable: first run the SQL 20261127000000_score_cap_admin_stats.sql in Supabase.'
+            )}
+          </Text>
+        </View>
+      )}
+      {tab === 'stats' && stats && stats !== 'unavailable' && <AdminStatsTab stats={stats} pull={pull} />}
     </View>
   );
 }
