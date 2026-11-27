@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { isZoneComplete } from '../../constants/badges';
 import { AVATARS } from '../../constants/cosmetics';
 import { DAYS_CONFIG } from '../../constants/days';
@@ -18,7 +19,7 @@ export function Calendar() {
 
   return (
     <View style={[styles.container, isWide && styles.containerWide]}>
-      {ZONES.map((zone) => {
+      {ZONES.map((zone, zoneIndex) => {
         const zoneDays = DAYS_CONFIG.filter((config) => config.day >= zone.firstDay && config.day <= zone.lastDay);
         const isCurrentZone = currentDay >= zone.firstDay && currentDay <= zone.lastDay;
         const isFutureZone = currentDay < zone.firstDay;
@@ -27,7 +28,7 @@ export function Calendar() {
         const reward = AVATARS.find((avatar) => avatar.badge === `zone_${zone.id}`);
 
         return (
-          <View key={zone.id} style={styles.zone}>
+          <Animated.View key={zone.id} entering={FadeInDown.duration(400).delay(200 + zoneIndex * 70)} style={styles.zone}>
             <View style={[styles.zoneHeader, isCurrentZone && styles.zoneHeaderCurrent, isComplete && styles.zoneHeaderComplete]}>
               <Text style={[styles.zoneName, isFutureZone && styles.zoneNameFuture, isComplete && styles.zoneNameComplete]}>
                 {zone.icon} {l(zone.name)}
@@ -41,8 +42,7 @@ export function Calendar() {
               <Text style={styles.zoneDays}>
                 {zone.firstDay === zone.lastDay ? `${tr('Jour', 'Day')} ${zone.firstDay}` : `${tr('Jours', 'Days')} ${zone.firstDay}–${zone.lastDay}`}
               </Text>
-              {/* Le texte narratif n'est affiché que pour la zone en cours, pour ne rien dévoiler de la suite */}
-              {isCurrentZone && <Text style={styles.zoneBanner}>{l(zone.banner)}</Text>}
+              {/* Le texte narratif de la zone en cours est raconté par Grelot, en haut de l'accueil */}
             </View>
 
             <View style={[styles.grid, isWide && styles.gridWide, isComplete && styles.gridComplete]}>
@@ -59,7 +59,12 @@ export function Calendar() {
                   : 'locked';
 
                 return (
-                  <View key={config.day} style={isWide ? styles.cellWrapperWide : styles.cellWrapper}>
+                  // Les cases apparaissent l'une après l'autre, comme un calendrier qu'on déballe
+                  <Animated.View
+                    key={config.day}
+                    entering={ZoomIn.duration(320).delay(250 + config.day * 35)}
+                    style={isWide ? styles.cellWrapperWide : styles.cellWrapper}
+                  >
                     <DayCell
                       day={config.day}
                       icon={config.fragmentIcon}
@@ -69,11 +74,11 @@ export function Calendar() {
                       onOpenStart={() => playSfx('open')}
                       onOpen={() => router.push(`/game/${config.day}`)}
                     />
-                  </View>
+                  </Animated.View>
                 );
               })}
             </View>
-          </View>
+          </Animated.View>
         );
       })}
     </View>
@@ -139,12 +144,6 @@ const styles = StyleSheet.create({
     color: '#8ea6c0',
     textTransform: 'uppercase',
     marginTop: 2,
-  },
-  zoneBanner: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: '#bcb2e3',
-    marginTop: 8,
   },
   grid: {
     flexDirection: 'row',

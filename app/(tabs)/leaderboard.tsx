@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, { FadeInRight } from 'react-native-reanimated';
+import { Podium } from '../../components/Podium';
+import { AnimatedTitle } from '../../components/ui/AnimatedTitle';
+import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pageColumn } from '../../constants/layout';
 import { PlayerName } from '../../components/PlayerName';
@@ -21,7 +25,6 @@ import {
 } from '../../services/api';
 import { useI18n } from '../../services/i18n';
 
-const MEDALS = ['🥇', '🥈', '🥉'];
 // Tous / Amis : classement de la saison ; Aujourd'hui : les meilleurs scores de la case du jour
 type Scope = 'all' | 'friends' | 'today';
 
@@ -103,22 +106,19 @@ export default function LeaderboardScreen() {
     <View style={[styles.container, { paddingTop: insets.top + 16 }]}>
       {/* En-tête centré à la largeur du calendrier ; la liste défile sur toute la largeur de l'écran */}
       <View style={styles.column}>
-      <Text style={styles.title}>{tr('🏆 Classement', '🏆 Leaderboard')}</Text>
+      <AnimatedTitle icon="🏆" title={tr('Classement', 'Leaderboard')} />
       {entries?.some((e) => e.is_tester) && <Text style={styles.legend}>{tr('🧪 = testeur : une partie de ses points vient de jours testés en avance', '🧪 = tester: some of their points come from days tested early')}</Text>}
 
-      <View style={styles.segmented}>
-        {(['all', 'friends', 'today'] as Scope[]).map((value) => (
-          <Pressable key={value} onPress={() => setScope(value)} style={[styles.segment, scope === value && styles.segmentActive]}>
-            <Text style={[styles.segmentText, scope === value && styles.segmentTextActive]}>
-              {value === 'all'
-                ? tr('🌍 Tous', '🌍 Everyone')
-                : value === 'today'
-                ? tr('📅 Aujourd’hui', '📅 Today')
-                : `${tr('👥 Amis', '👥 Friends')}${following.size > 0 ? ` (${following.size})` : ''}`}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <SegmentedTabs<Scope>
+        value={scope}
+        onChange={setScope}
+        style={styles.segmentedTabs}
+        options={[
+          { value: 'all', label: tr('🌍 Tous', '🌍 Everyone') },
+          { value: 'friends', label: `${tr('👥 Amis', '👥 Friends')}${following.size > 0 ? ` (${following.size})` : ''}` },
+          { value: 'today', label: tr('📅 Aujourd’hui', '📅 Today') },
+        ]}
+      />
 
       {scope === 'friends' && <UserSearch following={following} onToggleFollow={toggleFollow} />}
 
@@ -136,12 +136,13 @@ export default function LeaderboardScreen() {
 
       {scope === 'today' && todayEntries && (
         <FlatList
-          data={todayEntries}
+          data={todayEntries.slice(3)}
           keyExtractor={(item) => item.user_id}
           contentContainerStyle={[styles.list, styles.column]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#7c3aed" />}
           ListHeaderComponent={
-            todayConfig ? (
+            <>
+              {todayConfig ? (
               <Text style={styles.todayHeader}>
                 {tr(`Jour ${currentDay}`, `Day ${currentDay}`)} · {todayConfig.fragmentIcon} {l(todayConfig.fragmentName)}
                 {'\n'}
@@ -149,45 +150,64 @@ export default function LeaderboardScreen() {
                   {tr('Les meilleurs scores de la case du jour : une nouvelle course chaque jour !', 'Best scores on today’s door: a new race every day!')}
                 </Text>
               </Text>
-            ) : null
+            ) : null}
+              <Podium locale={locale} entries={todayEntries.slice(0, 3).map((e) => ({ id: e.user_id, username: e.username, avatar: e.avatar, score: e.score, isMe: e.is_me }))} />
+            </>
           }
           ListEmptyComponent={
+            todayEntries.length > 0 ? null : (
             <Text style={styles.empty}>
               {currentDay < 1 || currentDay > 24
                 ? tr('Pas de case aujourd’hui.', 'No door today.')
                 : tr('Personne n’a encore gagné la case du jour. À toi de jouer !', 'Nobody has won today’s door yet. Your turn!')}
             </Text>
+            )
           }
           renderItem={({ item, index }) => (
-            <View style={[styles.row, item.is_me && styles.rowMe]}>
-              <Text style={styles.rank}>{MEDALS[index] ?? `${index + 1}`}</Text>
+            <Animated.View entering={rowEntering(index)} style={[styles.row, item.is_me && styles.rowMe]}>
+              <Text style={styles.rank}>{index + 4}</Text>
               <View style={styles.player}>
                 <PlayerName username={item.username} avatar={item.avatar} title={item.title} isMe={item.is_me} isTester={item.is_tester} />
               </View>
               <Text style={styles.score}>{item.score.toLocaleString(locale)}</Text>
-            </View>
+            </Animated.View>
           )}
         />
       )}
 
       {scope !== 'today' && entries && (
         <FlatList
-          data={entries}
+          data={entries.slice(3)}
+          ListHeaderComponent={
+            <Podium
+              locale={locale}
+              entries={entries.slice(0, 3).map((e) => ({
+                id: e.user_id,
+                username: e.username,
+                avatar: e.avatar,
+                score: e.total_score,
+                isMe: e.user_id === myId,
+                action: e.user_id !== myId ? <FollowButton followed={following.has(e.user_id)} onPress={() => toggleFollow(e.user_id)} small /> : undefined,
+              }))}
+            />
+          }
           keyExtractor={(item) => item.user_id}
           contentContainerStyle={[styles.list, styles.column]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#7c3aed" />}
           ListEmptyComponent={
+            entries.length > 0 ? null : (
             <Text style={styles.empty}>
               {scope === 'friends'
                 ? tr('Tu ne suis encore personne. Cherche le pseudo d’un ami ci-dessus.', 'You’re not following anyone yet. Search for a friend’s username above.')
                 : tr('Personne n’a encore joué. Sois le premier !', 'Nobody has played yet. Be the first!')}
             </Text>
+            )
           }
           renderItem={({ item, index }) => {
             const isMe = item.user_id === myId;
             return (
-              <View style={[styles.row, isMe && styles.rowMe]}>
-                <Text style={styles.rank}>{MEDALS[index] ?? `${index + 1}`}</Text>
+              <Animated.View entering={rowEntering(index)} style={[styles.row, isMe && styles.rowMe]}>
+                <Text style={styles.rank}>{index + 4}</Text>
                 <View style={styles.player}>
                   <PlayerName username={item.username} avatar={item.avatar} title={item.title} isMe={isMe} isTester={item.is_tester} />
                   <Text style={styles.details}>
@@ -201,7 +221,7 @@ export default function LeaderboardScreen() {
                     <FollowButton followed={following.has(item.user_id)} onPress={() => toggleFollow(item.user_id)} small />
                   )}
                 </View>
-              </View>
+              </Animated.View>
             );
           }}
         />
@@ -209,6 +229,9 @@ export default function LeaderboardScreen() {
     </View>
   );
 }
+
+// Les premières lignes du classement arrivent l'une après l'autre (les suivantes, au défilement, sans attendre)
+const rowEntering = (index: number) => (index < 15 ? FadeInRight.duration(320).delay(350 + index * 45) : undefined);
 
 function FollowButton({ followed, onPress, small }: { followed: boolean; onPress: () => void; small?: boolean }) {
   const { tr } = useI18n();
@@ -285,6 +308,9 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#8ea6c0',
     marginTop: 4,
+  },
+  segmentedTabs: {
+    marginBottom: 12,
   },
   segmented: {
     flexDirection: 'row',

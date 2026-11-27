@@ -1,5 +1,20 @@
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeInDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import { AnimatedTitle } from '../../components/ui/AnimatedTitle';
+import { PressableScale } from '../../components/ui/PressableScale';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ARCADE_GAMES, ArcadeGame, arcadeRecord, SUDOKU_LEVELS } from '../../constants/arcade';
 import { pageColumn } from '../../constants/layout';
@@ -35,16 +50,19 @@ export default function GamesScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={[pageColumn(16), { paddingTop: insets.top + 16, paddingBottom: 32 }]}>
-      <Text style={styles.title}>{tr('🎮 Salle de jeux', '🎮 Games room')}</Text>
-      <Text style={styles.subtitle}>
-        {tr(
+      <AnimatedTitle
+        icon="🎮"
+        title={tr('Salle de jeux', 'Games room')}
+        subtitle={tr(
           'Tes jeux débloqués, à rejouer autant que tu veux : sans fin ou par niveaux, pour battre ton record. Aucun point pour le classement ici.',
           'Your unlocked games, to replay as much as you like: endless or level by level, to beat your record. No leaderboard points here.'
         )}
-      </Text>
+      />
 
       {/* Défi du week-end (du samedi au dimanche soir) : son propre classement */}
-      <WeekendChallengeCard />
+      <Animated.View entering={FadeInDown.duration(400).delay(100)}>
+        <WeekendChallengeCard />
+      </Animated.View>
 
       {unlocked.length === 0 ? (
         <View style={styles.empty}>
@@ -57,11 +75,12 @@ export default function GamesScreen() {
         </View>
       ) : (
         <View style={styles.list}>
-          {unlocked.map((game) => {
+          {unlocked.map((game, index) => {
+            const entering = FadeInDown.duration(350).delay(Math.min(index, 10) * 60);
             if (game.game === 'sudoku') {
               // Sudoku : on choisit son niveau, chacun a son record
               return (
-                <View key={game.id} style={styles.card}>
+                <Animated.View key={game.id} entering={entering} style={styles.card}>
                   <Text style={styles.cardName}>
                     {game.icon} {l(game.name)}
                   </Text>
@@ -70,19 +89,22 @@ export default function GamesScreen() {
                     {SUDOKU_LEVELS.map(({ level, label }) => {
                       const record = arcadeRecord(game, records, dayBest, level);
                       return (
-                        <Pressable key={level} style={styles.levelChip} onPress={() => open(game, level)} accessibilityRole="button">
-                          <Text style={styles.levelName}>{l(label)}</Text>
-                          <Text style={[styles.levelRecord, record > 0 && styles.recordSet]}>{record > 0 ? `🏆 ${record}` : '—'}</Text>
-                        </Pressable>
+                        <View key={level} style={styles.levelCell}>
+                          <PressableScale containerStyle={styles.fill} style={[styles.levelChip, styles.fill]} onPress={() => open(game, level)} accessibilityRole="button" scaleTo={0.92}>
+                            <Text style={styles.levelName}>{l(label)}</Text>
+                            <Text style={[styles.levelRecord, record > 0 && styles.recordSet]}>{record > 0 ? `🏆 ${record}` : '—'}</Text>
+                          </PressableScale>
+                        </View>
                       );
                     })}
                   </View>
-                </View>
+                </Animated.View>
               );
             }
             const record = arcadeRecord(game, records, dayBest);
             return (
-              <Pressable key={game.id} style={styles.card} onPress={() => open(game)} accessibilityRole="button">
+              <Animated.View key={game.id} entering={entering}>
+              <PressableScale style={styles.card} onPress={() => open(game)} accessibilityRole="button">
                 <View style={styles.cardRow}>
                   <Text style={styles.cardIcon}>{game.icon}</Text>
                   <View style={styles.cardBody}>
@@ -90,9 +112,10 @@ export default function GamesScreen() {
                     <Text style={styles.cardDescription}>{l(game.description)}</Text>
                     <Text style={[styles.cardRecord, record > 0 && styles.recordSet]}>{recordLine(record)}</Text>
                   </View>
-                  <Text style={styles.cardPlay}>▶</Text>
+                  <PlayArrow index={index} />
                 </View>
-              </Pressable>
+              </PressableScale>
+              </Animated.View>
             );
           })}
         </View>
@@ -180,10 +203,15 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 8,
   },
-  levelChip: {
+  fill: {
+    flex: 1,
+  },
+  levelCell: {
     flexGrow: 1,
     flexBasis: '22%',
     minWidth: 70,
+  },
+  levelChip: {
     alignItems: 'center',
     backgroundColor: '#2e1a5c',
     borderRadius: 10,
@@ -232,3 +260,26 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 });
+
+/** Flèche ▶ des cartes : elle avance un petit coup de temps en temps (décalé d'une carte à l'autre) */
+function PlayArrow({ index }: { index: number }) {
+  const reduceMotion = useReducedMotion();
+  const x = useSharedValue(0);
+  useEffect(() => {
+    if (reduceMotion) return;
+    x.value = withDelay(
+      800 + index * 250,
+      withRepeat(
+        withSequence(
+          withTiming(5, { duration: 220, easing: Easing.out(Easing.quad) }),
+          withTiming(0, { duration: 260, easing: Easing.in(Easing.quad) }),
+          withTiming(0, { duration: 2600 })
+        ),
+        -1
+      )
+    );
+    return () => cancelAnimation(x);
+  }, [index, reduceMotion, x]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  return <Animated.Text style={[styles.cardPlay, style]}>▶</Animated.Text>;
+}

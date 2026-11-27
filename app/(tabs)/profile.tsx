@@ -1,7 +1,24 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeInDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+  ZoomIn,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CountUp } from '../../components/Celebrate';
+import { PressableScale } from '../../components/ui/PressableScale';
+import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
+import { currentStreak } from '../../constants/badges';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { LegalLinks } from '../../components/Legal';
 import { BadgesSection, LookPicker } from '../../components/Badges';
@@ -18,101 +35,227 @@ import { FRAGMENT_THRESHOLD, useGameStore } from '../../store/gameStore';
 
 const MIN_PASSWORD_LENGTH = 6;
 
+type ProfileTab = 'badges' | 'look' | 'settings';
+
+// Onglet choisi, gardé pendant la visite (et au retour de Google après la liaison du compte)
+const TAB_KEY = 'adventquest.profileTab';
+function savedTab(): ProfileTab | null {
+  try {
+    const value = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TAB_KEY) : null;
+    return value === 'badges' || value === 'look' || value === 'settings' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { tr, l, locale } = useI18n();
-  const { username, timezone, hints, days, totalFragments, role, testerDays, avatar, title } = useGameStore();
-  const myTitle = titleLabel(title);
-  const fragments = totalFragments();
+  const { tr } = useI18n();
+  const { role, oauthError } = useGameStore();
   const [testerInfoOpen, setTesterInfoOpen] = useState(false);
   const [welcomeInfoOpen, setWelcomeInfoOpen] = useState(false);
-  const totalScore = Object.values(days).reduce((sum, day) => sum + day.bestScore, 0);
+  const [tab, setTab] = useState<ProfileTab>(() => savedTab() ?? (oauthError ? 'settings' : 'badges'));
+
+  const changeTab = (value: ProfileTab) => {
+    setTab(value);
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(TAB_KEY, value);
+    } catch {
+      // stockage indisponible (navigation privée...) : on reviendra simplement sur Badges
+    }
+  };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={[styles.container, pageColumn(20), { paddingTop: insets.top + 24 }]}>
-      <Image source={require('../../assets/images/logo.png')} style={styles.logo} resizeMode="contain" />
-      <Text style={styles.title}>
-        {avatarEmoji(avatar) ? `${avatarEmoji(avatar)} ` : ''}
-        {username ?? tr('Gardien des Fêtes', 'Keeper of the Holidays')}
-      </Text>
-      {myTitle && <Text style={styles.playerTitle}>{l(myTitle)}</Text>}
-      {role !== 'player' && (
-        <Text style={styles.roleBadge}>
-          {role === 'admin'
-            ? tr('🛠️ Administrateur', '🛠️ Administrator')
-            : tr(
-                `🧪 Testeur · ${testerDays.length} jour${testerDays.length > 1 ? 's' : ''} ouvert${testerDays.length > 1 ? 's' : ''} en avance`,
-                `🧪 Tester · ${testerDays.length} day${testerDays.length === 1 ? '' : 's'} open early`
-              )}
-        </Text>
-      )}
-      {/* Testeurs : relire le message du mode testeur (affiché une seule fois à l'accueil) */}
-      {role === 'tester' && (
-        <Pressable onPress={() => setTesterInfoOpen(true)} hitSlop={8} accessibilityRole="button" style={styles.testerInfoLink}>
-          <Text style={styles.testerInfoText}>{tr('ℹ️ À propos du mode testeur', 'ℹ️ About tester mode')}</Text>
-        </Pressable>
-      )}
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.container, pageColumn(16), { paddingTop: insets.top + 16 }]}>
+      <ProfileHero />
+
+      {/* Raccourcis : comment ça marche, mode testeur, administration */}
+      <Animated.View entering={FadeInDown.duration(400).delay(250)} style={styles.quickRow}>
+        <QuickAction icon="❓" label={tr('Comment ça marche', 'How it works')} onPress={() => setWelcomeInfoOpen(true)} />
+        {role === 'tester' && <QuickAction icon="🧪" label={tr('Mode testeur', 'Tester mode')} onPress={() => setTesterInfoOpen(true)} />}
+        {role === 'admin' && <QuickAction icon="🛠️" label={tr('Administration', 'Admin')} onPress={() => router.push('/admin')} accent />}
+      </Animated.View>
       <TesterInfoModal visible={testerInfoOpen} onClose={() => setTesterInfoOpen(false)} />
-      {/* Relire le message d'accueil (comment marche le calendrier, les points, le classement...) */}
-      <Pressable onPress={() => setWelcomeInfoOpen(true)} hitSlop={8} accessibilityRole="button" style={styles.testerInfoLink}>
-        <Text style={[styles.testerInfoText, styles.welcomeInfoText]}>{tr('❓ Comment ça marche ?', '❓ How does it work?')}</Text>
-      </Pressable>
       <WelcomeInfoModal visible={welcomeInfoOpen} onClose={() => setWelcomeInfoOpen(false)} />
-      {role === 'admin' && (
-        <Pressable style={styles.adminButton} onPress={() => router.push('/admin')}>
-          <Text style={styles.adminButtonText}>{tr('🛠️ Administration : utilisateurs et retours', '🛠️ Admin: users and feedback')}</Text>
-        </Pressable>
-      )}
 
-      <View style={styles.stats}>
-        <Stat value={`${fragments} / 24`} label={tr('fragments', 'shards')} />
-        <Stat value={totalScore.toLocaleString(locale)} label="points" />
-        <Stat value={`${hints}`} label="hints" />
-      </View>
-
-      <Text style={styles.info}>
-        {fragments >= FRAGMENT_THRESHOLD
-          ? tr('✅ Le portail du boss s’ouvrira pour toi le jour 24.', '✅ The boss portal will open for you on day 24.')
-          : tr(
-              `Encore ${FRAGMENT_THRESHOLD - fragments} fragment${FRAGMENT_THRESHOLD - fragments > 1 ? 's' : ''} pour pouvoir affronter Grimnoir le jour 24.`,
-              `${FRAGMENT_THRESHOLD - fragments} more shard${FRAGMENT_THRESHOLD - fragments === 1 ? '' : 's'} to be able to face Grimnoir on day 24.`
-            )}
-      </Text>
-      {timezone && (
-        <Text style={styles.detail}>
-          {tr(`Une nouvelle case s'ouvre chaque jour à minuit (${timezone}).`, `A new door opens every day at midnight (${timezone}).`)}
-        </Text>
-      )}
-
-      {/* Notifications push : « ta case est ouverte », rappel de série */}
-      <PushSettings />
-
-      {/* Badges, et l'avatar / le titre qu'ils débloquent pour le classement */}
-      <BadgesSection />
-      <LookPicker />
-
-      <View style={styles.survey}>
+      {/* Récap (à partir du 25 décembre) et sondage de fin de saison : seulement quand ils existent */}
+      <View style={styles.invites}>
         <RecapInvite place="profile" />
         <SurveyInvite place="profile" />
       </View>
 
-      <View style={styles.languageCard}>
-        <Text style={styles.languageTitle}>{tr('🌍 Langue', '🌍 Language')}</Text>
-        <LanguageToggle />
-      </View>
+      <Animated.View entering={FadeInDown.duration(400).delay(350)}>
+        <SegmentedTabs<ProfileTab>
+          value={tab}
+          onChange={changeTab}
+          options={[
+            { value: 'badges', label: tr('🏅 Badges', '🏅 Badges') },
+            { value: 'look', label: tr('🎭 Look', '🎭 Look') },
+            { value: 'settings', label: tr('⚙️ Réglages', '⚙️ Settings') },
+          ]}
+        />
+      </Animated.View>
 
-      <AccountSection />
-      <DeleteAccountSection />
-      <LegalLinks onOpen={(kind) => router.push(`/legal/${kind}`)} />
+      {/* Le contenu de l'onglet arrive en glissant à chaque changement */}
+      <Animated.View key={tab} entering={FadeInDown.duration(300)}>
+        {tab === 'badges' && <BadgesSection />}
+        {tab === 'look' && <LookPicker />}
+        {tab === 'settings' && <SettingsTab />}
+      </Animated.View>
     </ScrollView>
   );
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+/** En-tête : avatar (anneau doré qui tourne), pseudo, titre, rôle, chiffres clés et route vers le boss */
+function ProfileHero() {
+  const { tr, l, locale } = useI18n();
+  const { username, hints, days, totalFragments, role, testerDays, avatar, title, currentDay } = useGameStore();
+  const reduceMotion = useReducedMotion();
+  const fragments = totalFragments();
+  const totalScore = Object.values(days).reduce((sum, day) => sum + day.bestScore, 0);
+  const streak = currentStreak(days, currentDay);
+  const myTitle = titleLabel(title);
+  const emoji = avatarEmoji(avatar);
+  const bossProgress = Math.min(1, fragments / FRAGMENT_THRESHOLD);
+  const bossOpen = fragments >= FRAGMENT_THRESHOLD;
+
+  const spin = useSharedValue(0);
+  const glow = useSharedValue(0.5);
+  const bar = useSharedValue(0);
+
+  // Anneau doré qui tourne lentement, halo qui respire
+  useEffect(() => {
+    if (reduceMotion) return;
+    spin.value = withRepeat(withTiming(360, { duration: 14000, easing: Easing.linear }), -1);
+    glow.value = withRepeat(withSequence(withTiming(0.95, { duration: 1600 }), withTiming(0.45, { duration: 1600 })), -1);
+    return () => {
+      cancelAnimation(spin);
+      cancelAnimation(glow);
+    };
+  }, [reduceMotion, spin, glow]);
+
+  // La barre vers le portail se remplit
+  useEffect(() => {
+    bar.value = reduceMotion ? bossProgress : withDelay(400, withTiming(bossProgress, { duration: 900, easing: Easing.out(Easing.cubic) }));
+  }, [bossProgress, reduceMotion, bar]);
+
+  const ringStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value}deg` }] }));
+  const glowStyle = useAnimatedStyle(() => ({ opacity: glow.value }));
+  const barStyle = useAnimatedStyle(() => ({ width: `${bar.value * 100}%` }));
+
   return (
-    <View style={styles.stat}>
-      <Text style={styles.statValue}>{value}</Text>
+    <Animated.View entering={FadeInDown.duration(450)} style={styles.hero}>
+      <View style={styles.heroTop}>
+        <Animated.View entering={ZoomIn.duration(500).delay(100)} style={styles.avatarWrap}>
+          <Animated.View style={[styles.avatarGlow, glowStyle]} />
+          <Animated.View style={[styles.avatarRing, ringStyle]} />
+          <View style={styles.avatar}>
+            {emoji ? (
+              <Text style={styles.avatarEmoji}>{emoji}</Text>
+            ) : (
+              <Image source={require('../../assets/images/logo.png')} style={styles.avatarLogo} resizeMode="contain" />
+            )}
+          </View>
+        </Animated.View>
+        <View style={styles.identity}>
+          <Text style={styles.name} numberOfLines={1}>
+            {username ?? tr('Gardien des Fêtes', 'Keeper of the Holidays')}
+          </Text>
+          {myTitle && (
+            <View style={styles.titleChip}>
+              <Text style={styles.titleChipText}>{l(myTitle)}</Text>
+            </View>
+          )}
+          {role !== 'player' && (
+            <Text style={styles.roleText}>
+              {role === 'admin'
+                ? tr('🛠️ Administrateur', '🛠️ Administrator')
+                : tr(
+                    `🧪 Testeur · ${testerDays.length} jour${testerDays.length > 1 ? 's' : ''} en avance`,
+                    `🧪 Tester · ${testerDays.length} day${testerDays.length === 1 ? '' : 's'} early`
+                  )}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.stats}>
+        <Stat index={0} icon="✦" value={<CountUp value={fragments} style={styles.statValue} />} suffix="/24" label={tr('fragments', 'shards')} />
+        <Stat index={1} icon="⭐" value={<CountUp value={totalScore} style={styles.statValue} duration={1200} locale={locale} />} label="points" />
+        <Stat index={2} icon="💡" value={<Text style={styles.statValue}>{hints}</Text>} label="hints" />
+        <Stat index={3} icon="🔥" value={<Text style={styles.statValue}>{streak}</Text>} label={tr('série', 'streak')} />
+      </View>
+
+      {/* Route vers le portail de Grimnoir (12 fragments) */}
+      <View style={styles.boss}>
+        <View style={styles.bossHeader}>
+          <Text style={styles.bossLabel}>{tr('🏰 Portail de Grimnoir', '🏰 Grimnoir’s portal')}</Text>
+          <Text style={[styles.bossValue, bossOpen && styles.bossOpen]}>
+            {bossOpen ? tr('✅ ouvert le jour 24', '✅ opens on day 24') : `${fragments} / ${FRAGMENT_THRESHOLD}`}
+          </Text>
+        </View>
+        <View style={styles.bossTrack}>
+          <Animated.View style={[styles.bossFill, bossOpen && styles.bossFillOpen, barStyle]} />
+        </View>
+        {!bossOpen && (
+          <Text style={styles.bossHint}>
+            {tr(
+              `Encore ${FRAGMENT_THRESHOLD - fragments} fragment${FRAGMENT_THRESHOLD - fragments > 1 ? 's' : ''} pour affronter Grimnoir le jour 24.`,
+              `${FRAGMENT_THRESHOLD - fragments} more shard${FRAGMENT_THRESHOLD - fragments === 1 ? '' : 's'} to face Grimnoir on day 24.`
+            )}
+          </Text>
+        )}
+      </View>
+    </Animated.View>
+  );
+}
+
+function Stat({ icon, value, suffix, label, index }: { icon: string; value: React.ReactNode; suffix?: string; label: string; index: number }) {
+  return (
+    <Animated.View entering={FadeInDown.duration(350).delay(150 + index * 70)} style={styles.stat}>
+      <Text style={styles.statIcon}>{icon}</Text>
+      <View style={styles.statValueRow}>
+        {value}
+        {suffix ? <Text style={styles.statSuffix}>{suffix}</Text> : null}
+      </View>
       <Text style={styles.statLabel}>{label}</Text>
+    </Animated.View>
+  );
+}
+
+function QuickAction({ icon, label, onPress, accent }: { icon: string; label: string; onPress: () => void; accent?: boolean }) {
+  return (
+    <PressableScale onPress={onPress} accessibilityRole="button" style={[styles.quick, accent && styles.quickAccent]}>
+      <Text style={styles.quickIcon}>{icon}</Text>
+      <Text style={[styles.quickText, accent && styles.quickTextAccent]} numberOfLines={1}>
+        {label}
+      </Text>
+    </PressableScale>
+  );
+}
+
+/** Réglages : notifications, langue, compte, puis suppression et pages légales tout en bas */
+function SettingsTab() {
+  const { tr } = useI18n();
+  const timezone = useGameStore((state) => state.timezone);
+  return (
+    <View style={styles.settings}>
+      <PushSettings />
+
+      <View style={styles.settingCard}>
+        <Text style={styles.settingTitle}>{tr('🌍 Langue', '🌍 Language')}</Text>
+        <LanguageToggle />
+      </View>
+
+      <AccountSection />
+
+      {timezone && (
+        <Text style={styles.detail}>
+          {tr(`🕛 Une nouvelle case s'ouvre chaque jour à minuit (${timezone}).`, `🕛 A new door opens every day at midnight (${timezone}).`)}
+        </Text>
+      )}
+      <DeleteAccountSection />
+      <LegalLinks onOpen={(kind) => router.push(`/legal/${kind}`)} />
     </View>
   );
 }
@@ -345,57 +488,233 @@ function DeleteAccountSection() {
 }
 
 const styles = StyleSheet.create({
-  welcomeInfoText: {
-    color: '#c4b5fd',
+  screen: {
+    flex: 1,
+    backgroundColor: '#0c1521',
   },
-  testerInfoLink: {
-    marginTop: 6,
-    paddingVertical: 4,
+  container: {
+    paddingBottom: 40,
+    gap: 14,
   },
-  testerInfoText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#34d399',
-    textDecorationLine: 'underline',
+  // En-tête
+  hero: {
+    backgroundColor: '#1a1240',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#5b45a0',
+    padding: 16,
+    gap: 16,
   },
-  roleBadge: {
-    fontSize: 12,
-    color: '#a78bfa',
-    marginTop: 6,
+  heroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
   },
-  languageCard: {
-    alignSelf: 'stretch',
-    marginTop: 20,
-    gap: 10,
+  avatarWrap: {
+    width: 84,
+    height: 84,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  languageTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#c4b5fd',
-    textAlign: 'center',
+  avatarGlow: {
+    position: 'absolute',
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: 'rgba(251, 191, 36, 0.22)',
+    shadowColor: '#fbbf24',
+    shadowOpacity: 0.9,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 0 },
   },
-  survey: {
-    alignSelf: 'stretch',
-    marginTop: 20,
-    gap: 10,
+  avatarRing: {
+    position: 'absolute',
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: '#fbbf24',
   },
-  adminButton: {
-    marginTop: 14,
-    alignSelf: 'stretch',
+  avatar: {
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    backgroundColor: '#0c1521',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarEmoji: {
+    fontSize: 38,
+  },
+  avatarLogo: {
+    width: 62,
+    height: 62,
+  },
+  identity: {
+    flex: 1,
+    gap: 6,
+    alignItems: 'flex-start',
+  },
+  name: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#fff',
+  },
+  titleChip: {
     backgroundColor: '#2e1a5c',
     borderWidth: 1,
     borderColor: '#7c3aed',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  titleChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#c4b5fd',
+  },
+  roleText: {
+    fontSize: 12,
+    color: '#a78bfa',
+    fontWeight: '600',
+  },
+  stats: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  stat: {
+    flex: 1,
+    backgroundColor: 'rgba(12, 21, 33, 0.6)',
     borderRadius: 12,
-    paddingVertical: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+    gap: 2,
+  },
+  statIcon: {
+    fontSize: 15,
+    color: '#fbbf24',
+  },
+  statValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  statValue: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#fff',
+  },
+  statSuffix: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#8ea6c0',
+  },
+  statLabel: {
+    fontSize: 10,
+    color: '#8ea6c0',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  boss: {
+    gap: 6,
+  },
+  bossHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
   },
-  adminButtonText: {
+  bossLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#e2e8f0',
+  },
+  bossValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#fbbf24',
+  },
+  bossOpen: {
+    color: '#34d399',
+  },
+  bossTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#0c1521',
+    overflow: 'hidden',
+  },
+  bossFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: '#fbbf24',
+  },
+  bossFillOpen: {
+    backgroundColor: '#34d399',
+  },
+  bossHint: {
+    fontSize: 11,
+    color: '#8ea6c0',
+  },
+  // Raccourcis
+  quickRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  quick: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#16233a',
+    borderWidth: 1,
+    borderColor: '#2c4262',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  quickAccent: {
+    backgroundColor: '#2e1a5c',
+    borderColor: '#7c3aed',
+  },
+  quickIcon: {
+    fontSize: 14,
+  },
+  quickText: {
+    fontSize: 13,
+    fontWeight: '600',
     color: '#c4b5fd',
+  },
+  quickTextAccent: {
+    color: '#fff',
+  },
+  invites: {
+    gap: 10,
+  },
+  // Réglages
+  settings: {
+    gap: 14,
+  },
+  settingCard: {
+    backgroundColor: '#16233a',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#2c4262',
+    padding: 14,
+    gap: 10,
+    alignItems: 'center',
+  },
+  settingTitle: {
     fontSize: 14,
     fontWeight: '700',
+    color: '#c4b5fd',
+  },
+  detail: {
+    fontSize: 11,
+    color: '#8ea6c0',
+    textAlign: 'center',
   },
   deleteLink: {
-    marginTop: 24,
+    alignSelf: 'center',
     paddingVertical: 8,
   },
   deleteLinkText: {
@@ -409,72 +728,8 @@ const styles = StyleSheet.create({
   dangerTitle: {
     color: '#f87171',
   },
-  screen: {
-    flex: 1,
-    backgroundColor: '#0c1521',
-  },
-  container: {
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 32,
-  },
-  logo: {
-    width: 80,
-    height: 80,
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#fff',
-  },
-  playerTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#c4b5fd',
-    marginTop: 2,
-  },
-  stats: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 24,
-    alignSelf: 'stretch',
-  },
-  stat: {
-    flex: 1,
-    backgroundColor: '#16233a',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#2c4262',
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  statValue: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#c4b5fd',
-  },
-  statLabel: {
-    fontSize: 11,
-    color: '#8ea6c0',
-    marginTop: 4,
-  },
-  info: {
-    fontSize: 13,
-    color: '#b7c8da',
-    textAlign: 'center',
-    marginTop: 24,
-    lineHeight: 20,
-  },
-  detail: {
-    fontSize: 11,
-    color: '#8ea6c0',
-    textAlign: 'center',
-    marginTop: 12,
-  },
   accountCard: {
     alignSelf: 'stretch',
-    marginTop: 28,
     backgroundColor: '#16233a',
     borderRadius: 14,
     borderWidth: 1,

@@ -115,7 +115,6 @@ export function LookPicker() {
 const styles = StyleSheet.create({
   card: {
     alignSelf: 'stretch',
-    marginTop: 20,
     backgroundColor: '#16233a',
     borderRadius: 14,
     borderWidth: 1,

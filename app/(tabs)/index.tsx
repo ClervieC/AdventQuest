@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AllFragmentsCelebration, hasCelebratedAllFragments, markAllFragmentsCelebrated } from '../../components/AllFragmentsCelebration';
 import { Calendar } from '../../components/Calendar';
+import { ElfGuide } from '../../components/Elf';
+import { FloatingLogo } from '../../components/FloatingLogo';
 import { FragmentProgress } from '../../components/FragmentProgress';
 import { Snowfall } from '../../components/Snowfall';
 import { LanguageButton } from '../../components/LanguageToggle';
@@ -50,7 +53,7 @@ export default function CalendarScreen() {
       <ScrollView style={styles.scroll} contentContainerStyle={[{ paddingTop: insets.top + TOP_BUTTONS_SPACE }, contentColumn]}>
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>{tr('Avent magique · Décembre 2026', 'Magical Advent · December 2026')}</Text>
-        <Image source={require('../../assets/images/logo.png')} style={styles.logo} resizeMode="contain" />
+        <FloatingLogo size={140} />
         <Text style={styles.subtitle}>
           {currentDay >= 1 && currentDay <= 24 ? `${tr('Jour', 'Day')} ${currentDay} · ` : ''}
           {tr(
@@ -70,24 +73,20 @@ export default function CalendarScreen() {
           </Text>
         </View>
       )}
-      {currentDay === 0 && (
-        <View style={styles.seasonBanner}>
-          <Text style={styles.seasonText}>{tr("🎄 L'aventure commence le 1er décembre : la première case s'ouvrira à minuit.", '🎄 The adventure starts on 1 December: the first door opens at midnight.')}</Text>
-        </View>
-      )}
-      {currentDay > 24 && (
-        <View style={styles.seasonBanner}>
-          <Text style={styles.seasonText}>{tr("✨ L'Avent est terminé ! Tu peux rejouer toutes les cases pour t'entraîner.", '✨ Advent is over! You can replay every door for practice.')}</Text>
-        </View>
-      )}
+      {/* Grelot le lutin : raconte l'histoire, dit où on en est (remplace les bandeaux « avant / après la saison ») */}
+      <ElfGuide />
 
       {/* À partir du 25 décembre : le récap de la saison, en haut de l'accueil */}
       <RecapInvite place="home" />
 
       {/* Série du joueur et compte à rebours avant la prochaine case */}
-      <StreakCard />
+      <Animated.View entering={FadeInDown.duration(450).delay(150)}>
+        <StreakCard />
+      </Animated.View>
 
-      <FragmentProgress fragments={fragments} />
+      <Animated.View entering={FadeInDown.duration(450).delay(250)}>
+        <FragmentProgress fragments={fragments} />
+      </Animated.View>
 
       <Calendar />
 
@@ -131,11 +130,6 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     color: '#8ea6c0',
     textTransform: 'uppercase',
-  },
-  logo: {
-    width: 140,
-    height: 140,
-    marginVertical: 8,
   },
   title: {
     fontSize: 24,

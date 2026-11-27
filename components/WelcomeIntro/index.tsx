@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BONUS_MAX_POINTS, WIN_MAX_POINTS, WIN_MIN_POINTS } from '../../constants/scoring';
 import { useI18n } from '../../services/i18n';
+import { ElfSays } from '../Elf';
 import { useGameStore } from '../../store/gameStore';
 
 // Message d'accueil : affiché une fois (par joueur et par appareil), à la première arrivée sur le calendrier.
@@ -99,14 +100,15 @@ export function WelcomeInfoModal({ visible, onClose }: { visible: boolean; onClo
       <View style={styles.overlay}>
         <View style={styles.card}>
           <ScrollView contentContainerStyle={styles.content}>
-            <Text style={styles.icon}>🎄</Text>
             <Text style={styles.title}>{tr('Bienvenue dans AdventQuest !', 'Welcome to AdventQuest!')}</Text>
-            <Text style={styles.intro}>
-              {tr(
-                'Grimnoir a brisé le Cœur de Noël en 24 fragments. Aide le Gardien des Fêtes à les retrouver, un jour après l’autre.',
-                'Grimnoir has shattered the Heart of Christmas into 24 shards. Help the Keeper of the Holidays find them, one day at a time.'
+            {/* Grelot se présente et raconte le début de l'histoire */}
+            <ElfSays
+              size={68}
+              text={tr(
+                'Moi, c’est Grelot, le dernier lutin resté fidèle au Cœur de Noël. Grimnoir l’a brisé en 24 fragments ! Aide-moi à les retrouver, un jour après l’autre.',
+                'I’m Jingle, the last elf still loyal to the Heart of Christmas. Grimnoir has shattered it into 24 shards! Help me find them, one day at a time.'
               )}
-            </Text>
+            />
             {points.map((point) => (
               <View key={point.icon} style={styles.point}>
                 <Text style={styles.pointIcon}>{point.icon}</Text>
@@ -145,22 +147,11 @@ const styles = StyleSheet.create({
   content: {
     gap: 12,
   },
-  icon: {
-    fontSize: 44,
-    textAlign: 'center',
-  },
   title: {
     fontSize: 22,
     fontWeight: '800',
     color: '#fff',
     textAlign: 'center',
-  },
-  intro: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#b7c8da',
-    textAlign: 'center',
-    marginBottom: 4,
   },
   point: {
     flexDirection: 'row',

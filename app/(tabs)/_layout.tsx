@@ -1,31 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AnimatedTabBar } from "../../components/AnimatedTabBar";
 import { useI18n } from "../../services/i18n";
 
 export default function TabLayout() {
-  // 60px de barre visible (icône + libellé) + la zone du geste "home" sur iPhone
-  const insets = useSafeAreaInsets();
   const { tr } = useI18n();
 
   return (
     <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: "#a78bfa",
-        tabBarInactiveTintColor: "#8ea6c0",
-        tabBarStyle: {
-          backgroundColor: "#16233a",
-          borderTopColor: "#2c4262",
-          height: 60 + insets.bottom,
-          paddingTop: 4,
-          paddingBottom: insets.bottom,
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: "600",
-        },
-      }}
+      // Barre du bas animée : pastille qui glisse, icônes qui rebondissent (components/AnimatedTabBar)
+      tabBar={(props) => <AnimatedTabBar {...props} />}
+      screenOptions={{ headerShown: false }}
     >
       <Tabs.Screen
         name="index"

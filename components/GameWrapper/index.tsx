@@ -1,7 +1,11 @@
 import { router, useNavigation } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeInDown, FadeInUp, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { resultLine } from '../../constants/elf';
+import { Breathing, ConfettiRain, CountUp } from '../Celebrate';
+import { ElfSays } from '../Elf';
 import { getZoneForDay } from '../../constants/zones';
 import { GameTutorial as Tutorial } from '../../constants/tutorials';
 import { AllFragmentsCelebration, markAllFragmentsCelebrated } from '../AllFragmentsCelebration';
@@ -290,12 +294,16 @@ export function GameWrapper({
         <View style={[styles.introContainer, styles.column]}>
           <Text style={styles.dayLabel}>{tr('Jour', 'Day')} {day} / 24</Text>
           <Text style={styles.title}>{tr('🔒 Le portail est scellé', '🔒 The portal is sealed')}</Text>
-          <Text style={styles.story}>
-            {tr(
-              `Il faut ${FRAGMENT_THRESHOLD} fragments pour affronter Grimnoir. Tu en as ${totalFragments()} : il t'en manque ${missing}.`,
-              `You need ${FRAGMENT_THRESHOLD} shards to face Grimnoir. You have ${totalFragments()}: ${missing} to go.`
-            )}
-          </Text>
+          <View style={styles.storyElf}>
+            <ElfSays
+              mood="sad"
+              size={70}
+              text={tr(
+                `Il faut ${FRAGMENT_THRESHOLD} fragments pour affronter Grimnoir. Tu en as ${totalFragments()} : il t'en manque ${missing}.`,
+                `You need ${FRAGMENT_THRESHOLD} shards to face Grimnoir. You have ${totalFragments()}: ${missing} to go.`
+              )}
+            />
+          </View>
         </View>
       </View>
     );
@@ -309,11 +317,26 @@ export function GameWrapper({
         <View style={[styles.introContainer, styles.column]}>
           <Text style={styles.dayLabel}>{tr('Jour', 'Day')} {day} / 24</Text>
           <Text style={styles.title}>{tr('🔒 Pas encore disponible', '🔒 Not available yet')}</Text>
-          <Text style={styles.story}>{tr(`Reviens le jour ${day} pour tenter de récupérer ce fragment.`, `Come back on day ${day} to try and win this shard.`)}</Text>
+          <View style={styles.storyElf}>
+            <ElfSays mood="think" size={70} text={tr(`Pas si vite ! Reviens le jour ${day} pour tenter de récupérer ce fragment.`, `Not so fast! Come back on day ${day} to try and win this shard.`)} />
+          </View>
         </View>
       </View>
     );
   }
+
+  // Réaction de Grelot à la fin de la partie
+  const elfLine = result
+    ? resultLine({
+        success: result.success,
+        day,
+        attempts: dayState?.attempts ?? attemptId,
+        newRecord: !!recordInfo?.isNew,
+        practice: isPractice,
+        boss: isBoss,
+      })
+    : null;
+  const elfReaction = { text: elfLine ? l(elfLine.text) : '', mood: elfLine?.mood ?? ('happy' as const) };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + 8 }]}>
@@ -324,8 +347,13 @@ export function GameWrapper({
           <Text style={styles.dayLabel}>
             {tr('Jour', 'Day')} {day} / 24 · {getZoneForDay(day).icon} {l(getZoneForDay(day).name)}
           </Text>
-          <Text style={styles.title}>{fragmentIcon} {fragmentName}</Text>
-          <Text style={styles.story}>{storyIntro}</Text>
+          <Animated.Text entering={ZoomIn.duration(400)} style={styles.title}>
+            {fragmentIcon} {fragmentName}
+          </Animated.Text>
+          {/* Grelot raconte l'épreuve du jour */}
+          <Animated.View entering={FadeInUp.duration(450).delay(150)} style={styles.storyElf}>
+            <ElfSays text={storyIntro} mood={isBoss ? 'think' : 'happy'} size={70} />
+          </Animated.View>
 
           {/* Points à gagner, en résumé (le détail du calcul est dans « Comment jouer ») */}
           {!arcade && DAY_SCORE_INFO[day] && (
@@ -406,6 +434,7 @@ export function GameWrapper({
             </View>
           )}
 
+          <Breathing style={styles.playButtonWrap}>
           <Pressable style={styles.playButton} onPress={handleStart}>
             <Text style={styles.playButtonText}>
               {isTestMode
@@ -417,6 +446,7 @@ export function GameWrapper({
                 : tr('▶ Jouer maintenant', '▶ Play now')}
             </Text>
           </Pressable>
+          </Breathing>
         </ScrollView>
       )}
 
@@ -438,8 +468,11 @@ export function GameWrapper({
 
       {phase === 'result' && result && (
         <ScrollView style={styles.resultScroll} contentContainerStyle={[styles.resultContainer, styles.column]} keyboardShouldPersistTaps="handled">
-          <Text style={styles.resultIcon}>{arcade ? (recordInfo?.isNew ? '🏆' : '🎮') : result.success ? '🎉' : '😔'}</Text>
-          <Text style={styles.resultTitle}>
+          {/* Grelot réagit : il saute de joie ou baisse la tête */}
+          <Animated.View entering={FadeInDown.duration(400)} style={styles.resultElf}>
+            <ElfSays {...elfReaction} size={72} />
+          </Animated.View>
+          <Animated.Text entering={ZoomIn.duration(450).delay(150)} style={styles.resultTitle}>
             {arcade
               ? tr('🎮 Partie terminée', '🎮 Game over')
               : !result.success
@@ -447,8 +480,8 @@ export function GameWrapper({
               : isPractice
               ? tr('Bien joué !', 'Well played!')
               : tr('Fragment obtenu !', 'Shard won!')}
-          </Text>
-          <Text style={styles.resultScore}>{tr('Score : ', 'Score: ')}{result.score}</Text>
+          </Animated.Text>
+          <CountUp value={result.score} prefix={tr('Score : ', 'Score: ')} style={styles.resultScore} />
           {scoreDetail && (
             <Text style={styles.scoreDetail}>
               {result.success
@@ -517,6 +550,8 @@ export function GameWrapper({
           {canGiveFeedback && <FeedbackForm key={attemptId} day={day} />}
         </ScrollView>
       )}
+      {/* Victoire : pluie de confettis */}
+      {phase === 'result' && result?.success && <ConfettiRain key={attemptId} />}
 
       {confirmLeave && (
         <View style={styles.overlay}>
@@ -580,11 +615,15 @@ const styles = StyleSheet.create({
     color: '#fff',
     marginTop: 8,
   },
-  story: {
-    fontSize: 13,
-    color: '#a3b8cd',
-    marginTop: 16,
-    lineHeight: 20,
+  storyElf: {
+    marginTop: 14,
+  },
+  resultElf: {
+    alignSelf: 'stretch',
+    marginBottom: 4,
+  },
+  playButtonWrap: {
+    marginTop: 24,
   },
   introScroll: {
     flex: 1,
@@ -611,7 +650,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
-    marginTop: 24,
   },
   playButtonText: {
     color: '#fff',
@@ -640,9 +678,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingBottom: 24,
-  },
-  resultIcon: {
-    fontSize: 48,
   },
   resultTitle: {
     fontSize: 20,
