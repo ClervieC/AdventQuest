@@ -10,6 +10,64 @@ if ('serviceWorker' in navigator && !/^(localhost|127\\.0\\.0\\.1)$/.test(locati
   });
 }`;
 
+// iPhone, appli ajoutée à l'écran d'accueil (même correctif que dans Epify) : juste après un lancement depuis
+// l'icône, iOS donne une hauteur de fenêtre fausse (window.innerHeight, donc 100dvh) tant qu'on n'a rien fait
+// défiler, ce qui laissait une bande vide sous les onglets. En mode écran d'accueil, il n'y a aucune barre du
+// navigateur : la fenêtre fait exactement la taille de l'écran, on prend donc directement celle-ci.
+// screen.width/height ne s'inversent pas en paysage sur iOS, d'où min/max. Seulement si la fenêtre occupe toute
+// la largeur de l'écran (pas une fenêtre réduite sur iPad), sinon on garde 100dvh. Dans <head> : bon dès le 1er affichage.
+const IOS_APP_HEIGHT = `
+if (window.navigator.standalone) {
+  (function () {
+    var root = document.documentElement;
+    function applyAppHeight() {
+      var sw = screen.width;
+      var sh = screen.height;
+      var landscape = window.innerWidth > window.innerHeight;
+      var fullWidth = landscape ? Math.max(sw, sh) : Math.min(sw, sh);
+      var fullHeight = landscape ? Math.min(sw, sh) : Math.max(sw, sh);
+      if (Math.abs(window.innerWidth - fullWidth) <= 1) {
+        root.style.setProperty('--app-height', fullHeight + 'px');
+        root.classList.add('app-height');
+      } else {
+        root.classList.remove('app-height');
+      }
+    }
+    applyAppHeight();
+    window.addEventListener('resize', applyAppHeight);
+    window.addEventListener('orientationchange', applyAppHeight);
+    window.addEventListener('pageshow', applyAppHeight);
+  })();
+}`;
+
+// Deuxième moitié du correctif : iOS 26.0 a aussi un bug WebKit où la fenêtre ne dessine pas sa bande du bas
+// tant que rien n'a défilé (corrigé par Apple dans Safari 26.1). Un tout petit défilement au chargement force
+// le dessin. Ne surtout pas mettre html/body/#root en position: fixed : c'est ce qui déclenche ce bug
+// (constaté dans Epify, et c'était le cas ici avant).
+const IOS_REPAINT = `
+if (window.navigator.standalone) {
+  var nudgeViewport = function () {
+    try {
+      var prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'auto';
+      window.scrollTo(0, 1);
+      requestAnimationFrame(function () {
+        window.scrollTo(0, 0);
+        document.body.style.overflow = prevOverflow;
+      });
+    } catch (e) {}
+  };
+  window.addEventListener('load', function () { requestAnimationFrame(nudgeViewport); });
+  window.addEventListener('pageshow', nudgeViewport);
+}`;
+
+const FULL_HEIGHT_CSS = `
+html, body { background-color: #0c1521; }
+body { overflow: hidden; }
+#root { display: flex; height: 100%; height: 100dvh; flex: 1; }
+html.app-height, html.app-height body, html.app-height #root { height: var(--app-height); }
+`;
+
 export default function Root({ children }: PropsWithChildren) {
   return (
     <html lang="fr">
@@ -36,24 +94,22 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="apple-mobile-web-app-title" content="AdventQuest" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
-        {/* « black » et pas « black-translucent » : en translucide, iOS (écran d'accueil) réduit la page de la
-            hauteur de la barre d'état sans la décaler, et ne dessine rien dans les ~60 px du bas (les onglets
-            flottaient au-dessus d'un bandeau vide). En « black », la page commence sous la barre d'état et va jusqu'en bas. */}
-        <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+        {/* Translucide : l'appli occupe tout l'écran, barre d'état comprise (les écrans laissent déjà la place
+            de l'encoche et de la barre du bas grâce aux marges de sécurité). La hauteur est corrigée plus bas. */}
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="theme-color" content="#0c1521" />
 
         <ScrollViewStyleReset />
-        {/* Fond sombre dès le premier affichage (évite un flash blanc avant le chargement de l'app) */}
-        <style dangerouslySetInnerHTML={{ __html: 'html, body { background-color: #0c1521; }' }} />
-        {/* iPhone : « 100 % » de hauteur peut inclure la zone cachée sous la barre d'outils de Safari :
-            un #root fixé aux 4 bords suit la zone réellement affichée. */}
-        <style
-          dangerouslySetInnerHTML={{
-            __html: '#root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; height: auto; }',
-          }}
-        />
+        {/* Fond sombre dès le premier affichage (pas de flash blanc), et la page à la hauteur exacte de l'écran :
+            100dvh (zone réellement affichée, sans la barre d'outils de Safari), ou la taille de l'écran sur iPhone
+            en mode écran d'accueil (voir IOS_APP_HEIGHT) */}
+        <style dangerouslySetInnerHTML={{ __html: FULL_HEIGHT_CSS }} />
+        <script dangerouslySetInnerHTML={{ __html: IOS_APP_HEIGHT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <script dangerouslySetInnerHTML={{ __html: IOS_REPAINT }} />
+      </body>
     </html>
   );
 }
