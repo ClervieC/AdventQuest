@@ -88,10 +88,13 @@ export default function Root({ children }: PropsWithChildren) {
         <meta property="og:title" content="AdventQuest — relève le défi !" />
         <meta property="og:description" content="Calendrier de l'Avent interactif : 24 mini-jeux pour réparer le Cœur de Noël." />
         <meta property="og:url" content={SITE_URL} />
-        <meta property="og:image" content={`${SITE_URL}/icon-512.png`} />
-        <meta property="og:image:width" content="512" />
-        <meta property="og:image:height" content="512" />
-        <meta name="twitter:card" content="summary" />
+        {/* Bannière 1200 × 630 : public/og-image.jpg, générée par npm run generate:og */}
+        <meta property="og:image" content={`${SITE_URL}/og-image.jpg`} />
+        <meta property="og:image:type" content="image/jpeg" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="AdventQuest : calendrier de l'Avent, 24 mini-jeux pour réparer le Cœur de Noël" />
+        <meta name="twitter:card" content="summary_large_image" />
 
         {/* Icônes : onglet du navigateur, favoris et écran d'accueil iPhone/iPad, Android */}
         <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />

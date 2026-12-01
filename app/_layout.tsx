@@ -6,6 +6,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AchievementToasts } from '@/components/AchievementToasts';
 import { StartupGate } from '@/components/StartupGate';
+// Capte dès le chargement l'invitation « Installer l'appli » d'Android (proposée après une victoire)
+import '@/services/install';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export const unstable_settings = {

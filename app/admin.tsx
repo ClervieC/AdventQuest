@@ -12,6 +12,8 @@ import {
   adminListSeasonSurveys,
   AdminStats,
   fetchAdminStats,
+  fetchFeedbackRatings,
+  FeedbackRating,
   adminListUsers,
   adminResetProgress,
   adminResetSeason,
@@ -51,6 +53,7 @@ export default function AdminScreen() {
   const [error, setError] = useState(false);
   // null = pas encore chargé ; 'unavailable' = migration des statistiques pas encore lancée
   const [stats, setStats] = useState<AdminStats | 'unavailable' | null>(null);
+  const [ratings, setRatings] = useState<FeedbackRating[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -62,6 +65,7 @@ export default function AdminScreen() {
       // Chargé à part : si la migration du sondage n'est pas encore passée, le reste de l'admin marche quand même
       setSurveys(await adminListSeasonSurveys().catch(() => 'unavailable' as const));
       setStats(await fetchAdminStats().catch(() => 'unavailable' as const));
+      setRatings(await fetchFeedbackRatings().catch(() => [])); // vide tant que la migration des avis n'est pas passée
     } catch {
       setError(true);
     }
@@ -146,7 +150,7 @@ export default function AdminScreen() {
           </Text>
         </View>
       )}
-      {tab === 'stats' && stats && stats !== 'unavailable' && <AdminStatsTab stats={stats} pull={pull} />}
+      {tab === 'stats' && stats && stats !== 'unavailable' && <AdminStatsTab stats={stats} ratings={ratings} pull={pull} />}
     </View>
   );
 }

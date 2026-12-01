@@ -1,7 +1,8 @@
 import { router, useGlobalSearchParams, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { ApiError, getMyUserId, subscribeMyProfile } from '../../services/api';
+import { ApiError, getMyUserId, subscribeMyProfile, takeReturnTo } from '../../services/api';
+import { parseChallenge } from '../../services/share';
 import { Localized, useI18n } from '../../services/i18n';
 import { GoogleButton } from '../GoogleButton';
 import { LanguageToggle } from '../LanguageToggle';
@@ -20,10 +21,19 @@ export function StartupGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [legal, setLegal] = useState<LegalKind | null>(null);
   // Retour de Google : une fois la connexion traitée, on retire ?code= de l'adresse (par le routeur, sinon il le remet)
-  const { code } = useGlobalSearchParams<{ code?: string }>();
+  const { code, defi, de } = useGlobalSearchParams<{ code?: string; defi?: string; de?: string }>();
+  // Arrivé par le lien de défi d'un ami : on le dit tout de suite, et on propose de créer un compte
+  const challenge = parseChallenge(defi, de);
   useEffect(() => {
     if (code && status !== 'loading') router.setParams({ code: undefined, state: undefined });
   }, [code, status]);
+
+  // Retour de Google : rouvre la page d'où le joueur était parti (le défi d'un ami, par exemple)
+  useEffect(() => {
+    if (status !== 'ready') return;
+    const returnTo = takeReturnTo();
+    if (returnTo) router.replace(returnTo as never);
+  }, [status]);
 
   useEffect(() => {
     init();
@@ -83,7 +93,8 @@ export function StartupGate({ children }: { children: React.ReactNode }) {
       {status !== 'loading' && <LanguageToggle style={styles.languages} />}
       {status === 'loading' && <ActivityIndicator size="large" color="#7c3aed" />}
       {status === 'error' && <ErrorPanel message={errorMessage} onRetry={init} />}
-      {status === 'needs_profile' && <WelcomeForms onOpenLegal={setLegal} />}
+      {status !== 'loading' && challenge && <ChallengeBanner score={challenge.score} from={challenge.from} />}
+      {status === 'needs_profile' && <WelcomeForms onOpenLegal={setLegal} startWith={challenge ? 'new' : 'login'} />}
       {status !== 'loading' && <LegalLinks onOpen={setLegal} />}
     </ScrollView>
   );
@@ -114,10 +125,27 @@ const ERROR_MESSAGES: Partial<Record<string, Localized>> = {
   invalid_credentials: { fr: 'Pseudo ou mot de passe incorrect.', en: 'Wrong username or password.' },
 };
 
-// Connexion par défaut ; les nouveaux joueurs passent à la création de compte par le lien en dessous
-function WelcomeForms({ onOpenLegal }: { onOpenLegal: (kind: LegalKind) => void }) {
+/** Lien de défi reçu, avant d'avoir un compte : qui te défie et le score à battre */
+function ChallengeBanner({ score, from }: { score: number; from: string }) {
+  const { tr, locale } = useI18n();
+  const who = from || tr('Un ami', 'A friend');
+  return (
+    <View style={styles.challenge}>
+      <Text style={styles.challengeTitle}>{tr(`⚔️ ${who} te défie !`, `⚔️ ${who} challenges you!`)}</Text>
+      <Text style={styles.challengeText}>
+        {tr(
+          `Score à battre : ${score.toLocaleString(locale)} pts. Crée ton compte en quelques secondes et tu arrives directement sur le jeu.`,
+          `Score to beat: ${score.toLocaleString(locale)} pts. Create your account in a few seconds and you’ll land right on the game.`
+        )}
+      </Text>
+    </View>
+  );
+}
+
+// Par défaut : connexion (joueur qui revient). Arrivé par un lien de défi : création de compte (sans doute nouveau).
+function WelcomeForms({ onOpenLegal, startWith }: { onOpenLegal: (kind: LegalKind) => void; startWith: 'new' | 'login' }) {
   const { tr } = useI18n();
-  const [mode, setMode] = useState<'new' | 'login'>('login');
+  const [mode, setMode] = useState<'new' | 'login'>(startWith);
   // Connecté avec Google mais pas encore de profil : il ne manque que le pseudo
   const authProvider = useGameStore((state) => state.authProvider);
   if (authProvider === 'google') return <GoogleUsernameForm onOpenLegal={onOpenLegal} />;
@@ -386,6 +414,29 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     marginBottom: 24,
+  },
+  challenge: {
+    width: '100%',
+    maxWidth: 420,
+    marginBottom: 16,
+    backgroundColor: '#2a0f14',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#f87171',
+    padding: 14,
+    gap: 6,
+  },
+  challengeTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#fff',
+    textAlign: 'center',
+  },
+  challengeText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#fecaca',
+    textAlign: 'center',
   },
   panel: {
     width: '100%',

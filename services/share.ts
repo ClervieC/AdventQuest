@@ -2,9 +2,12 @@ import { Platform, Share } from 'react-native';
 
 export type ShareOutcome = 'shared' | 'copied' | 'cancelled' | 'error';
 
-/** Adresse du site (web) pour les liens partagés ; null dans l'appli native */
+/** Adresse publique du site (liens partagés depuis l'appli native) */
+export const SITE_URL = 'https://advent-quest.vercel.app';
+
+/** Adresse du site pour les liens partagés : celle de la page sur le web, l'adresse publique dans l'appli native */
 export function siteUrl(): string | null {
-  return Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null;
+  return Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : SITE_URL;
 }
 
 /**

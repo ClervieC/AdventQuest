@@ -12,6 +12,7 @@ import { AllFragmentsCelebration, markAllFragmentsCelebrated } from '../AllFragm
 import { FeedbackForm } from '../FeedbackForm';
 import { GameTutorial } from '../GameTutorial';
 import { TomorrowTeaser } from '../TomorrowTeaser';
+import { InstallPrompt } from '../InstallPrompt';
 import { FragmentHeart } from '../FragmentHeart';
 import { useI18n } from '../../services/i18n';
 import { playSfx } from '../../services/sfx';
@@ -59,7 +60,8 @@ export function GameWrapper({
   children,
 }: GameWrapperProps) {
   const insets = useSafeAreaInsets();
-  const { tr, l } = useI18n();
+  const { tr, l, locale } = useI18n();
+  const records = useRecordsStore((state) => state.records); // records personnels (défi depuis l'intro)
   // Haut de la zone de jeu (sous l'en-tête) : le jeu préchargé pendant l'intro est placé exactement là,
   // sinon Phaser calcule sa mise en page sur une autre taille (éléments coupés à droite, grille décalée)
   const [gameTop, setGameTop] = useState(0);
@@ -233,15 +235,15 @@ export function GameWrapper({
 
   // Défier un ami : lien vers ce jeu avec mon score à battre. Le lien part dans le champ « url » du menu de partage
   // (toujours cliquable, même dans les applis qui ignorent le texte joint à une image) ; l'image est un bonus à part.
-  const challengeInfo = () => {
-    if (!result) return null;
+  // `score` : celui de la partie qui vient de finir, ou mon meilleur score (intro d'un jeu déjà gagné)
+  const challengeInfo = (score: number) => {
     const origin = siteUrl();
     const path = challengePath ?? `/game/${day}`;
-    const link = origin ? `${origin}${path}?defi=${result.score}&de=${encodeURIComponent(username ?? '')}` : '';
+    const link = origin ? `${origin}${path}?defi=${score}&de=${encodeURIComponent(username ?? '')}` : '';
     const where = arcade ? `« ${fragmentName} »` : tr(`« ${fragmentName} » (jour ${day})`, `“${fragmentName}” (day ${day})`);
     const text = tr(
-      `⚔️ Défi AdventQuest : j’ai fait ${result.score} pts sur ${where}. Tu fais mieux ? Clique ici pour relever le défi 👇`,
-      `⚔️ AdventQuest challenge: I scored ${result.score} pts on ${where}. Can you beat it? Tap here to take the challenge 👇`
+      `⚔️ Défi AdventQuest : j’ai fait ${score} pts sur ${where}. Tu fais mieux ? Clique ici pour relever le défi 👇`,
+      `⚔️ AdventQuest challenge: I scored ${score} pts on ${where}. Can you beat it? Tap here to take the challenge 👇`
     );
     return { origin, link, text };
   };
@@ -251,22 +253,32 @@ export function GameWrapper({
     setShareStatus(outcome === 'copied' || outcome === 'downloaded' || outcome === 'error' ? outcome : 'idle');
   };
 
-  const handleChallenge = async () => {
-    const info = challengeInfo();
-    if (!info) return;
+  const handleChallenge = async (score: number) => {
+    const info = challengeInfo(score);
     afterShare(await shareText(info.text, tr('Défi AdventQuest', 'AdventQuest challenge'), info.link || undefined));
   };
 
+  // Partie sans points (perdue) : pas de score à battre, mais on peut quand même inviter un ami sur ce jeu
+  const handleInvite = async () => {
+    const origin = siteUrl();
+    const link = origin ? `${origin}${challengePath ?? `/game/${day}`}` : '';
+    const where = arcade ? `« ${fragmentName} »` : tr(`« ${fragmentName} » (jour ${day})`, `“${fragmentName}” (day ${day})`);
+    const text = tr(
+      `🎄 Je joue à ${where} sur AdventQuest, le calendrier de l’Avent à 24 mini-jeux. Viens essayer, tu feras peut-être mieux que moi 👇`,
+      `🎄 I’m playing ${where} on AdventQuest, the Advent calendar with 24 mini-games. Come and try, maybe you’ll do better than me 👇`
+    );
+    afterShare(await shareText(text, 'AdventQuest', link || undefined));
+  };
+
   // Image du défi (score en grand), avec le lien dans le texte qui l'accompagne
-  const handleChallengeImage = async () => {
-    const info = challengeInfo();
-    if (!info || !result) return;
+  const handleChallengeImage = async (score: number) => {
+    const info = challengeInfo(score);
     const outcome = await shareCard(
       () =>
         drawChallengeCard({
           title: tr('⚔️ Défi !', '⚔️ Challenge!'),
           intro: tr(`${username ?? 'Un ami'} a fait`, `${username ?? 'A friend'} scored`),
-          score: `${result.score} pts`,
+          score: `${score} pts`,
           game: arcade ? `${fragmentIcon} ${fragmentName}` : tr(`${fragmentIcon} ${fragmentName} (jour ${day})`, `${fragmentIcon} ${fragmentName} (day ${day})`),
           question: tr('Tu fais mieux ?', 'Can you beat it?'),
           footer: info.origin ? info.origin.replace(/^https?:\/\//, '') : 'AdventQuest',
@@ -343,30 +355,53 @@ export function GameWrapper({
     );
   }
 
+  // Confirmation du partage (ordi : copié / image téléchargée ; erreur)
+  const shareFeedback = (
+    <>
+      {shareStatus === 'downloaded' && (
+        <Text style={styles.shareInfo}>{tr('✅ Image téléchargée et défi copié : envoie-les à un ami !', '✅ Image downloaded and challenge copied: send them to a friend!')}</Text>
+      )}
+      {shareStatus === 'copied' && (
+        <Text style={styles.shareInfo}>{tr('✅ Message et lien copiés ! Colle-les à un ami.', '✅ Message and link copied! Paste them to a friend.')}</Text>
+      )}
+      {shareStatus === 'error' && (
+        <Text style={styles.shareError}>{tr('Partage impossible sur cet appareil.', 'Sharing isn’t available on this device.')}</Text>
+      )}
+    </>
+  );
+
+  // Jeu déjà gagné (ou record dans l'onglet Jeux) : on peut défier ses amis avec son meilleur score dès l'intro,
+  // sans devoir rejouer (records : voir le hook en haut du composant)
+  const introBest = arcade
+    ? Math.max(records[recordKey ?? dayRecordKey(day)] ?? 0, recordFloor)
+    : alreadyWon
+    ? dayState?.bestScore ?? 0
+    : 0;
+
   // Boutons du défi : mis en avant dans une carte après une victoire / un record, sinon parmi les autres boutons
   const beatChallenger = !!(result && challenge && result.score > challenge.score);
   const pushChallenge = !!result && result.score > 0 && (result.success || !!recordInfo?.isNew);
   const challengeControls = result ? (
     <>
-      {result.score > 0 && (
-        <Pressable style={styles.challengeButton} onPress={handleChallenge} accessibilityRole="button">
-          <Text style={styles.challengeButtonText}>{beatChallenger ? tr(`⚔️ Renvoyer le défi à ${challenger}`, `⚔️ Send the challenge back to ${challenger}`) : tr('⚔️ Défier un ami (lien)', '⚔️ Challenge a friend (link)')}</Text>
+      {result.score > 0 ? (
+        <Pressable style={styles.challengeButton} onPress={() => handleChallenge(result.score)} accessibilityRole="button">
+          <Text style={styles.challengeButtonText}>
+            {beatChallenger
+              ? tr(`⚔️ Renvoyer le défi à ${challenger}`, `⚔️ Send the challenge back to ${challenger}`)
+              : tr('📤 Partager mon score à un ami', '📤 Share my score with a friend')}
+          </Text>
+        </Pressable>
+      ) : (
+        <Pressable style={styles.challengeButton} onPress={handleInvite} accessibilityRole="button">
+          <Text style={styles.challengeButtonText}>{tr('📤 Inviter un ami à essayer ce jeu', '📤 Invite a friend to try this game')}</Text>
         </Pressable>
       )}
       {result.score > 0 && cardsAvailable && (
-        <Pressable onPress={handleChallengeImage} accessibilityRole="button" hitSlop={6}>
+        <Pressable onPress={() => handleChallengeImage(result.score)} accessibilityRole="button" hitSlop={6}>
           <Text style={styles.challengeImageText}>{tr('🖼️ Partager l’image du défi', '🖼️ Share the challenge picture')}</Text>
         </Pressable>
       )}
-      {shareStatus === 'downloaded' && (
-        <Text style={styles.shareInfo}>{tr('✅ Image téléchargée et défi copié : envoie-les à un ami !', '✅ Image downloaded and challenge copied: send them to a friend!')}</Text>
-      )}
-      {shareStatus === 'copied' && (
-        <Text style={styles.shareInfo}>{tr('✅ Défi et lien copiés ! Colle-les à un ami.', '✅ Challenge and link copied! Paste them to a friend.')}</Text>
-      )}
-      {shareStatus === 'error' && (
-        <Text style={styles.shareError}>{tr('Partage impossible sur cet appareil.', 'Sharing isn’t available on this device.')}</Text>
-      )}
+      {shareFeedback}
     </>
   ) : null;
 
@@ -492,6 +527,29 @@ export function GameWrapper({
             </Text>
           </Pressable>
           </Breathing>
+
+          {introBest > 0 && (
+            <View style={styles.introChallenge}>
+              <Text style={styles.challengeCardTitle}>
+                {tr(`⚔️ Ton meilleur score : ${introBest.toLocaleString(locale)} pts`, `⚔️ Your best score: ${introBest.toLocaleString(locale)} pts`)}
+              </Text>
+              <Text style={styles.challengeCardText}>
+                {tr(
+                  'Défie tes amis avec : ils reçoivent un lien qui les amène directement ici, avec ton score à battre.',
+                  'Challenge your friends with it: they get a link that brings them right here, with your score to beat.'
+                )}
+              </Text>
+              <Pressable style={styles.challengeButton} onPress={() => handleChallenge(introBest)} accessibilityRole="button">
+                <Text style={styles.challengeButtonText}>{tr('📤 Partager mon score à un ami', '📤 Share my score with a friend')}</Text>
+              </Pressable>
+              {cardsAvailable && (
+                <Pressable onPress={() => handleChallengeImage(introBest)} accessibilityRole="button" hitSlop={6}>
+                  <Text style={styles.challengeImageText}>{tr('🖼️ Partager l’image du défi', '🖼️ Share the challenge picture')}</Text>
+                </Pressable>
+              )}
+              {shareFeedback}
+            </View>
+          )}
         </ScrollView>
       )}
 
@@ -586,6 +644,9 @@ export function GameWrapper({
 
           {/* Case du jour : le jeu de demain et le compte à rebours, pour donner envie de revenir */}
           {!arcade && !isTestMode && <TomorrowTeaser />}
+
+          {/* Après une victoire, sur le site : ajouter AdventQuest à l'écran d'accueil (Android : bouton, iPhone : guide) */}
+          {result.success && <InstallPrompt />}
 
           <View style={styles.resultButtons}>
             {(!isLocked(day) || isTestMode || arcade) && (
@@ -807,6 +868,15 @@ const styles = StyleSheet.create({
   challengeCard: {
     alignSelf: 'stretch',
     marginTop: 24,
+    backgroundColor: '#2a0f14',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#f87171',
+    padding: 14,
+    gap: 10,
+  },
+  introChallenge: {
+    marginTop: 20,
     backgroundColor: '#2a0f14',
     borderRadius: 14,
     borderWidth: 1,

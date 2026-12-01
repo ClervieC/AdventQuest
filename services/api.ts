@@ -495,8 +495,35 @@ export async function getAuthProvider(): Promise<AuthProvider | null> {
 /** La connexion Google n'est proposée que sur le site (pas de retour configuré dans l'appli native) */
 export const googleSignInAvailable = Platform.OS === 'web';
 
+// Google ramène toujours sur l'accueil : la page d'où on est parti (un lien de défi, par exemple) est gardée
+// le temps de l'aller-retour, puis rouverte une fois connecté (StartupGate)
+const RETURN_TO_KEY = 'adventquest.returnTo';
+const RETURN_TO_PATTERN = /^\/(game|arcade)\/[\w-]+(\?[\w=&%.~+-]*)?$/;
+
+function saveReturnTo(): void {
+  try {
+    const path = `${window.location.pathname}${window.location.search}`;
+    if (RETURN_TO_PATTERN.test(path)) sessionStorage.setItem(RETURN_TO_KEY, path);
+  } catch {
+    // stockage indisponible (navigation privée...) : on reviendra simplement sur l'accueil
+  }
+}
+
+/** Page à rouvrir après le retour de Google (une seule fois), ou null */
+export function takeReturnTo(): string | null {
+  if (Platform.OS !== 'web' || typeof sessionStorage === 'undefined') return null;
+  try {
+    const path = sessionStorage.getItem(RETURN_TO_KEY);
+    sessionStorage.removeItem(RETURN_TO_KEY);
+    return path && RETURN_TO_PATTERN.test(path) ? path : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Part vers Google ; au retour, la page d'accueil termine la connexion (completeOAuthRedirect) */
 export async function signInWithGoogle(): Promise<void> {
+  saveReturnTo();
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: `${window.location.origin}/`, queryParams: { prompt: 'select_account' } },
@@ -555,4 +582,18 @@ export interface AdminStats {
 
 export function fetchAdminStats(): Promise<AdminStats> {
   return rpc<AdminStats>('admin_stats');
+}
+
+/** Avis des joueurs par jour (0 = retours généraux) : nombre d'avis, de notes et note moyenne sur 5 */
+export interface FeedbackRating {
+  day: number;
+  feedback_count: number;
+  ratings_count: number;
+  avg_rating: number | null;
+}
+
+export async function fetchFeedbackRatings(): Promise<FeedbackRating[]> {
+  const rows = await rpc<(Omit<FeedbackRating, 'avg_rating'> & { avg_rating: number | string | null })[]>('admin_feedback_ratings');
+  // numeric arrive en texte depuis Postgres
+  return (rows ?? []).map((row) => ({ ...row, avg_rating: row.avg_rating === null ? null : Number(row.avg_rating) }));
 }

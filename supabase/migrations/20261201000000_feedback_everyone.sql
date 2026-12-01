@@ -37,3 +37,23 @@ $$;
 
 revoke execute on function public.submit_feedback(smallint, text, text, smallint) from public, anon;
 grant execute on function public.submit_feedback(smallint, text, text, smallint) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Stats admin : note moyenne et nombre d'avis par jour (0 = retours généraux)
+-- ---------------------------------------------------------------------
+create or replace function public.admin_feedback_ratings()
+returns table (day smallint, feedback_count integer, ratings_count integer, avg_rating numeric)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.is_admin(auth.uid()) then raise exception 'not_admin'; end if;
+  return query
+    select f.day, count(*)::integer, count(f.rating)::integer, round(avg(f.rating)::numeric, 1)
+    from public.feedback f
+    group by f.day
+    order by f.day;
+end;
+$$;
+
+revoke execute on function public.admin_feedback_ratings() from public, anon;
+grant execute on function public.admin_feedback_ratings() to authenticated;

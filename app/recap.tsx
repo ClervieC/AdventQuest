@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pageColumn } from '../constants/layout';
+import { sharedRanks } from '../constants/ranking';
+import { isRecapOpen } from '../components/RecapInvite';
 import { fetchLeaderboard, getMyUserId } from '../services/api';
 import { useI18n } from '../services/i18n';
 import { buildRecap, recapShareText } from '../services/recap';
@@ -12,8 +14,42 @@ import { useGameStore } from '../store/gameStore';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
-// Récap de la saison (à partir du 25 décembre ; testeurs et admin : à tout moment), à partager sur les réseaux
+// Récap de la saison (à partir du 25 décembre ; testeurs et admin : à tout moment), à partager sur les réseaux.
+// Avant le 25, un joueur qui ouvre /recap directement (lien, adresse tapée) voit seulement quand il arrive.
 export default function RecapScreen() {
+  const currentDay = useGameStore((state) => state.currentDay);
+  const role = useGameStore((state) => state.role);
+  return isRecapOpen(currentDay, role) ? <RecapContent /> : <RecapLocked />;
+}
+
+function RecapLocked() {
+  const insets = useSafeAreaInsets();
+  const { tr } = useI18n();
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
+      <View style={styles.column}>
+        <Pressable onPress={goBack} hitSlop={12} style={styles.back}>
+          <Text style={styles.backText}>{tr('‹ Retour', '‹ Back')}</Text>
+        </Pressable>
+      </View>
+      <View style={[styles.column, styles.content, styles.locked]}>
+        <Text style={styles.icon}>🎁</Text>
+        <Text style={styles.title}>{tr('Ton récap arrive le 25 décembre', 'Your recap arrives on 25 December')}</Text>
+        <Text style={styles.lockedText}>
+          {tr(
+            'Tes meilleurs jeux, ceux qui t’ont résisté, ta grille des 24 jours et ta place au classement : tout sera prêt à partager à Noël. D’ici là, chaque case compte !',
+            'Your best games, the ones that resisted you, your 24-day grid and your leaderboard rank: it’ll all be ready to share at Christmas. Until then, every door counts!'
+          )}
+        </Text>
+        <Pressable style={styles.shareButton} onPress={() => router.replace('/')} accessibilityRole="button">
+          <Text style={styles.shareButtonText}>{tr('🎄 Retour au calendrier', '🎄 Back to the calendar')}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function RecapContent() {
   const insets = useSafeAreaInsets();
   const { tr, l, lang, locale } = useI18n();
   const days = useGameStore((state) => state.days);
@@ -28,7 +64,8 @@ export default function RecapScreen() {
     Promise.all([fetchLeaderboard(500), getMyUserId()])
       .then(([entries, me]) => {
         const index = entries.findIndex((entry) => entry.user_id === me);
-        if (!cancelled && index >= 0) setRank(index + 1);
+        // Même score = même rang, comme dans l'onglet Classement
+        if (!cancelled && index >= 0) setRank(sharedRanks(entries.map((entry) => entry.total_score))[index]);
       })
       .catch(() => {});
     return () => {
@@ -170,6 +207,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#0c1521',
   },
   column: pageColumn(20),
+  locked: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingBottom: 48,
+  },
+  lockedText: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: '#dbe6f1',
+    textAlign: 'center',
+  },
   content: {
     alignItems: 'center',
     gap: 14,

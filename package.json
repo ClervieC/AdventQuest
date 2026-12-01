@@ -13,7 +13,8 @@
     "test:ci": "jest",
     "generate:solitaire": "npx --yes tsx scripts/find-solitaire-seeds.ts",
     "generate:audio": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-rythme-audio.mts && node scripts/generate-ui-sounds.mts",
-    "generate:vapid": "node scripts/generate-vapid.mjs"
+    "generate:vapid": "node scripts/generate-vapid.mjs",
+    "generate:og": "node scripts/generate-og-image.mjs"
   },
   "dependencies": {
     "@expo/metro-config": "~54.0.14",

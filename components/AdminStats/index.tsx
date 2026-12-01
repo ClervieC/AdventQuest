@@ -1,11 +1,12 @@
 import { FlatList, NativeScrollEvent, NativeSyntheticEvent, RefreshControlProps, StyleSheet, Text, View } from 'react-native';
 import { DAYS_CONFIG } from '../../constants/days';
 import { pageColumn } from '../../constants/layout';
-import { AdminStats as Stats, DayStats } from '../../services/api';
+import { AdminStats as Stats, DayStats, FeedbackRating } from '../../services/api';
 import { useI18n } from '../../services/i18n';
 
 // Admin : statistiques de la saison. Pour chaque jour : participants, gagnants (taux de réussite), essais moyens,
 // score moyen des gagnants. Un jour au taux de réussite bas (rouge) est sans doute trop difficile.
+// Avis des joueurs : note moyenne sur 5 (rouge sous 3 : jeu mal aimé) et nombre d'avis.
 
 interface PullProps {
   refreshControl?: React.ReactElement<RefreshControlProps>;
@@ -18,14 +19,33 @@ export function successRate(day: Pick<DayStats, 'players' | 'winners'>): number 
   return day.players > 0 ? day.winners / day.players : 0;
 }
 
+/** Couleur selon la note moyenne des avis : vert ≥ 4, orange ≥ 3, rouge en dessous */
+export function ratingColor(rating: number): string {
+  return rating >= 4 ? '#34d399' : rating >= 3 ? '#fbbf24' : '#f87171';
+}
+
 /** Couleur selon le taux de réussite : vert ≥ 70 %, orange ≥ 40 %, rouge en dessous */
 export function rateColor(rate: number): string {
   return rate >= 0.7 ? '#34d399' : rate >= 0.4 ? '#fbbf24' : '#f87171';
 }
 
-export function AdminStatsTab({ stats, pull }: { stats: Stats; pull: PullProps }) {
+export function AdminStatsTab({ stats, ratings = [], pull }: { stats: Stats; ratings?: FeedbackRating[]; pull: PullProps }) {
   const { tr, l, locale } = useI18n();
   const byDay = new Map(stats.days.map((d) => [d.day, d]));
+  const ratingByDay = new Map(ratings.map((r) => [r.day, r]));
+  const general = ratingByDay.get(0);
+  const ratingLine = (rating: FeedbackRating | undefined) =>
+    rating ? (
+      <Text style={styles.detail}>
+        {rating.avg_rating !== null && (
+          <Text style={[styles.rating, { color: ratingColor(rating.avg_rating) }]}>⭐ {rating.avg_rating.toLocaleString(locale)} / 5 </Text>
+        )}
+        {tr(
+          `· ${rating.ratings_count} note${rating.ratings_count > 1 ? 's' : ''}, ${rating.feedback_count} avis`,
+          `· ${rating.ratings_count} rating${rating.ratings_count === 1 ? '' : 's'}, ${rating.feedback_count} feedback`
+        )}
+      </Text>
+    ) : null;
   const rows = DAYS_CONFIG.filter((config) => byDay.has(config.day) || config.day <= stats.current_day);
   const maxPlayers = Math.max(1, ...stats.days.map((d) => d.players));
   const n = (value: number) => value.toLocaleString(locale);
@@ -72,16 +92,25 @@ export function AdminStatsTab({ stats, pull }: { stats: Stats; pull: PullProps }
             ) : (
               <Text style={styles.detail}>{tr('Personne n’a joué ce jour.', 'Nobody played this day.')}</Text>
             )}
+            {ratingLine(ratingByDay.get(config.day))}
           </View>
         );
       }}
       ListFooterComponent={
-        <Text style={styles.legend}>
-          {tr(
-            'Barre : participants (violet) et gagnants (vert). Pourcentage : taux de réussite (rouge sous 40 % : sans doute trop dur).',
-            'Bar: players (purple) and winners (green). Percentage: success rate (red under 40%: probably too hard).'
+        <View style={styles.footer}>
+          {general && (
+            <View style={styles.row}>
+              <Text style={styles.dayName}>{tr('💬 Retours généraux (profil)', '💬 General feedback (profile)')}</Text>
+              {ratingLine(general)}
+            </View>
           )}
-        </Text>
+          <Text style={styles.legend}>
+            {tr(
+              'Barre : participants (violet) et gagnants (vert). Pourcentage : taux de réussite (rouge sous 40 % : sans doute trop dur). ⭐ : note moyenne des avis des joueurs (rouge sous 3 : jeu mal aimé).',
+              'Bar: players (purple) and winners (green). Percentage: success rate (red under 40%: probably too hard). ⭐: average player rating (red under 3: unpopular game).'
+            )}
+          </Text>
+        </View>
       }
     />
   );
@@ -179,6 +208,12 @@ const styles = StyleSheet.create({
     color: '#8ea6c0',
     textAlign: 'center',
     marginTop: 24,
+  },
+  rating: {
+    fontWeight: '800',
+  },
+  footer: {
+    gap: 8,
   },
   legend: {
     fontSize: 11,
