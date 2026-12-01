@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getDayConfig } from '../constants/days';
 import {
@@ -27,6 +27,7 @@ import { pageColumn } from '../constants/layout';
 import { Localized, useI18n } from '../services/i18n';
 import { AdminStatsTab } from '../components/AdminStats';
 import { useGameStore } from '../store/gameStore';
+import { PullToRefresh, usePullToRefresh } from '../hooks/use-pull-to-refresh';
 
 const ROLE_LABELS: Record<Role, Localized> = {
   player: { fr: '🎮 Joueur', en: '🎮 Player' },
@@ -36,48 +37,6 @@ const ROLE_LABELS: Record<Role, Localized> = {
 const ALL_DAYS = Array.from({ length: 24 }, (_, i) => i + 1);
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/profile'));
-
-// Props de « tirer vers le bas pour actualiser » passées aux listes des onglets
-interface PullToRefresh {
-  refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
-  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
-  scrollEventThrottle: number;
-}
-
-const PULL_THRESHOLD = 70; // px tirés au-dessus du haut de la liste pour déclencher (web)
-
-function usePullToRefresh(onRefresh: () => Promise<void>) {
-  const [refreshing, setRefreshing] = useState(false);
-  const busy = useRef(false);
-  const armed = useRef(true); // web : il faut revenir en haut de la liste avant de pouvoir relancer
-
-  const refresh = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
-    setRefreshing(true);
-    await onRefresh();
-    busy.current = false;
-    setRefreshing(false);
-  }, [onRefresh]);
-
-  const pull: PullToRefresh = {
-    refreshControl: <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#a78bfa" colors={['#7c3aed']} />,
-    // Web (appli installée sur l'iPhone) : RefreshControl n'existe pas, on détecte le rebond élastique au-dessus de la liste
-    onScroll:
-      Platform.OS === 'web'
-        ? (event) => {
-            const y = event.nativeEvent.contentOffset.y;
-            if (y >= 0) armed.current = true;
-            else if (y < -PULL_THRESHOLD && armed.current) {
-              armed.current = false;
-              refresh();
-            }
-          }
-        : undefined,
-    scrollEventThrottle: 16,
-  };
-  return { refreshing, refresh, pull };
-}
 
 export default function AdminScreen() {
   const insets = useSafeAreaInsets();
@@ -517,7 +476,7 @@ function FeedbackTab({ entries, onChanged, pull }: { entries: FeedbackEntry[]; o
           {view === 'archive'
             ? tr('Aucun retour archivé. Marque un retour comme traité pour le retrouver ici.', 'No archived feedback. Mark feedback as done to find it here.')
             : entries.length === 0
-            ? tr('Aucun retour pour l’instant. Donne le rôle testeur à des joueurs pour en recevoir.', 'No feedback yet. Give players the tester role to receive some.')
+            ? tr('Aucun retour pour l’instant. Les joueurs peuvent donner leur avis après chaque partie et depuis leur profil.', 'No feedback yet. Players can give feedback after each game and from their profile.')
             : tr('Tout est traité 🎉', 'All done 🎉')}
         </Text>
       }
@@ -527,7 +486,9 @@ function FeedbackTab({ entries, onChanged, pull }: { entries: FeedbackEntry[]; o
           <View style={styles.feedbackCard}>
             <View style={styles.feedbackHeader}>
               <Text style={styles.feedbackDay}>
-                {tr('Jour', 'Day')} {item.day} {config ? `· ${config.fragmentIcon} ${config.game}` : ''}
+                {item.day === 0
+                  ? tr('💬 Retour général', '💬 General feedback')
+                  : `${tr('Jour', 'Day')} ${item.day} ${config ? `· ${config.fragmentIcon} ${config.game}` : ''}`}
               </Text>
               {item.rating !== null && <Text style={styles.feedbackStars}>{'★'.repeat(item.rating)}{'☆'.repeat(5 - item.rating)}</Text>}
             </View>

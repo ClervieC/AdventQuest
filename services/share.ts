@@ -10,19 +10,21 @@ export function siteUrl(): string | null {
 /**
  * Partage un texte : menu de partage du téléphone (WhatsApp, SMS...) quand il existe,
  * sinon copie dans le presse-papiers (ordi).
+ * `url` : lien partagé à part (champ « url » du menu de partage) pour qu'il reste cliquable dans toutes les applis.
  */
-export async function shareText(text: string, title = 'AdventQuest'): Promise<ShareOutcome> {
+export async function shareText(text: string, title = 'AdventQuest', url?: string): Promise<ShareOutcome> {
+  const full = url ? `${text}\n${url}` : text;
   try {
     if (Platform.OS !== 'web') {
-      const result = await Share.share({ message: text, title });
+      const result = await Share.share({ message: full, title });
       return result.action === Share.dismissedAction ? 'cancelled' : 'shared';
     }
-    const nav = navigator as Navigator & { share?: (data: { text: string; title?: string }) => Promise<void> };
+    const nav = navigator as Navigator & { share?: (data: { text: string; title?: string; url?: string }) => Promise<void> };
     if (nav.share) {
-      await nav.share({ title, text });
+      await nav.share(url ? { title, text, url } : { title, text });
       return 'shared';
     }
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(full);
     return 'copied';
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') return 'cancelled';

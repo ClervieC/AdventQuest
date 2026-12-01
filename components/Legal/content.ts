@@ -106,7 +106,7 @@ export const PRIVACY: LegalDocument = {
     {
       title: '3. Pourquoi ?',
       paragraphs: [
-        'Uniquement pour faire fonctionner le jeu : te connecter sur tes appareils, enregistrer ta progression, afficher le classement et les amis, empêcher la triche, et améliorer le jeu grâce aux retours des testeurs et au sondage de fin de saison. Base légale : l’exécution du service que tu utilises.',
+        'Uniquement pour faire fonctionner le jeu : te connecter sur tes appareils, enregistrer ta progression, afficher le classement et les amis, empêcher la triche, et améliorer le jeu grâce aux avis des joueurs et au sondage de fin de saison. Base légale : l’exécution du service que tu utilises.',
       ],
     },
     {
@@ -287,7 +287,7 @@ export const PRIVACY_EN: LegalDocument = {
     {
       title: '3. Why?',
       paragraphs: [
-        'Only to run the game: sign you in on your devices, save your progress, show the leaderboard and friends, prevent cheating, and improve the game thanks to testers’ feedback and the end-of-season survey. Legal basis: performance of the service you use.',
+        'Only to run the game: sign you in on your devices, save your progress, show the leaderboard and friends, prevent cheating, and improve the game thanks to players’ feedback and the end-of-season survey. Legal basis: performance of the service you use.',
       ],
     },
     {

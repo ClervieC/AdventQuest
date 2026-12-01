@@ -1,6 +1,9 @@
 import { ScrollViewStyleReset } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
+// Adresse publique du site : les aperçus de lien (WhatsApp, Messages...) exigent une adresse complète pour l'image
+const SITE_URL = 'https://advent-quest.vercel.app';
+
 // Page HTML racine de la version web (build statique, Vercel).
 // Les icônes sont dans public/ (servies à la racine du site) et générées à partir de assets/images/logo.png.
 const REGISTER_SERVICE_WORKER = `
@@ -79,6 +82,16 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, shrink-to-fit=no, viewport-fit=cover" />
         <title>AdventQuest</title>
         <meta name="description" content="Calendrier de l'Avent interactif : 24 mini-jeux pour réparer le Cœur de Noël." />
+        {/* Aperçu du lien partagé (défi, récap) dans WhatsApp, Messages, Discord... */}
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="AdventQuest" />
+        <meta property="og:title" content="AdventQuest — relève le défi !" />
+        <meta property="og:description" content="Calendrier de l'Avent interactif : 24 mini-jeux pour réparer le Cœur de Noël." />
+        <meta property="og:url" content={SITE_URL} />
+        <meta property="og:image" content={`${SITE_URL}/icon-512.png`} />
+        <meta property="og:image:width" content="512" />
+        <meta property="og:image:height" content="512" />
+        <meta name="twitter:card" content="summary" />
 
         {/* Icônes : onglet du navigateur, favoris et écran d'accueil iPhone/iPad, Android */}
         <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />

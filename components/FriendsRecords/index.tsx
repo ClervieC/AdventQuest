@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { fetchFriendsArcadeRecords, FriendRecord } from '../../services/api';
 import { useI18n } from '../../services/i18n';
+import { rankLabel, sharedRanks } from '../../constants/ranking';
 
-const MEDALS = ['🥇', '🥈', '🥉'];
 
 /** Classement d'un jeu de l'onglet Jeux entre moi et les joueurs que je suis (records personnels) */
 export function FriendsRecords({ recordKeys }: { recordKeys: string[] }) {
@@ -22,6 +22,7 @@ export function FriendsRecords({ recordKeys }: { recordKeys: string[] }) {
     };
   }, [keysId]);
 
+  const ranks = sharedRanks((rows ?? []).map((r) => r.score)); // même record = même rang
   if (failed) return null; // hors ligne : pas de classement, le jeu reste jouable
 
   return (
@@ -39,7 +40,7 @@ export function FriendsRecords({ recordKeys }: { recordKeys: string[] }) {
       ) : (
         rows.slice(0, 10).map((row, index) => (
           <View key={row.user_id} style={[styles.row, row.is_me && styles.rowMe]}>
-            <Text style={styles.rank}>{MEDALS[index] ?? `${index + 1}`}</Text>
+            <Text style={styles.rank}>{rankLabel(ranks[index])}</Text>
             <Text style={[styles.name, row.is_me && styles.nameMe]} numberOfLines={1}>
               {row.username}
               {row.is_me ? tr(' (toi)', ' (you)') : ''}

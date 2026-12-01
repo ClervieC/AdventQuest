@@ -1,3 +1,4 @@
+import { rankLabel, sharedRanks } from '../../constants/ranking';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -94,19 +95,20 @@ export function WeekendBoard({ weekKey, limit = 10 }: { weekKey: string; limit?:
   if (rows === null) return <ActivityIndicator color="#fbbf24" />;
   if (rows.length === 0) return <Text style={styles.empty}>{tr('Personne n’a encore joué : prends la tête !', 'Nobody has played yet: take the lead!')}</Text>;
   const me = rows.findIndex((r) => r.is_me);
+  const ranks = sharedRanks(rows.map((r) => r.score)); // même score = même rang
   const shown = rows.slice(0, limit);
   return (
     <View style={styles.board}>
       {shown.map((row, index) => (
         <View key={row.user_id} style={[styles.row, row.is_me && styles.rowMe]}>
-          <Text style={styles.rank}>{['🥇', '🥈', '🥉'][index] ?? `${index + 1}`}</Text>
+          <Text style={styles.rank}>{rankLabel(ranks[index])}</Text>
           <View style={styles.player}>
             <PlayerName username={row.username} avatar={row.avatar} title={row.title} isMe={row.is_me} />
           </View>
           <Text style={styles.score}>{row.score.toLocaleString(locale)}</Text>
         </View>
       ))}
-      {me >= limit && <Text style={styles.mine}>{tr(`Ta place : ${me + 1}e`, `Your rank: #${me + 1}`)}</Text>}
+      {me >= limit && <Text style={styles.mine}>{tr(`Ta place : ${ranks[me]}e`, `Your rank: #${ranks[me]}`)}</Text>}
     </View>
   );
 }

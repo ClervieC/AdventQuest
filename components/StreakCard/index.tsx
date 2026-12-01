@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { currentStreak, daysToNextStreakReward } from '../../constants/badges';
-import { formatRemaining, msUntilMidnight } from '../../services/countdown';
+import { formatRemaining } from '../../services/countdown';
+import { useMidnightCountdown } from '../../hooks/use-midnight-countdown';
 import { useI18n } from '../../services/i18n';
 import { useGameStore } from '../../store/gameStore';
 
@@ -13,27 +13,12 @@ export function StreakCard() {
   const { tr } = useI18n();
   const days = useGameStore((state) => state.days);
   const currentDay = useGameStore((state) => state.currentDay);
-  const timezone = useGameStore((state) => state.timezone);
-  const refresh = useGameStore((state) => state.refresh);
   const streak = currentStreak(days, currentDay);
   const todayWon = !!days[currentDay]?.fragmentWon;
 
-  // Compte à rebours, mis à jour chaque minute (chaque seconde dans la dernière minute) ; à minuit, la nouvelle
-  // case est chargée depuis le serveur
+  // Compte à rebours jusqu'à la prochaine case (à minuit, la nouvelle case est chargée depuis le serveur)
   const showCountdown = currentDay >= 1 && currentDay <= 23;
-  const [remaining, setRemaining] = useState(() => msUntilMidnight(timezone ?? 'Europe/Paris'));
-  useEffect(() => {
-    if (!showCountdown) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      const ms = msUntilMidnight(timezone ?? 'Europe/Paris');
-      setRemaining(ms);
-      if (ms < 1500) setTimeout(() => refresh(), 2000);
-      timer = setTimeout(tick, ms > 60000 ? 30000 : 1000);
-    };
-    tick();
-    return () => clearTimeout(timer);
-  }, [timezone, showCountdown, refresh]);
+  const remaining = useMidnightCountdown(showCountdown);
 
   if (currentDay < 1 || currentDay > 24) return null;
   const nextReward = daysToNextStreakReward(streak);

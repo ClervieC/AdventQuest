@@ -65,6 +65,7 @@ export type ApiErrorCode =
   | 'not_admin'
   | 'not_tester'
   | 'empty_feedback'
+  | 'too_much_feedback'
   | 'empty_survey'
   | 'survey_closed'
   | 'network';
@@ -72,7 +73,7 @@ export type ApiErrorCode =
 const KNOWN_CODES: ApiErrorCode[] = [
   'not_authenticated', 'no_profile', 'profile_exists', 'invalid_username', 'username_taken',
   'day_not_playable', 'boss_locked', 'no_hint_boss', 'no_hint_left',
-  'invalid_credentials', 'weak_password', 'email_confirmation_enabled', 'not_admin', 'not_tester', 'empty_feedback', 'empty_survey', 'survey_closed',
+  'invalid_credentials', 'weak_password', 'email_confirmation_enabled', 'not_admin', 'not_tester', 'empty_feedback', 'too_much_feedback', 'empty_survey', 'survey_closed',
 ];
 
 export class ApiError extends Error {
@@ -172,29 +173,39 @@ const LEADERBOARD_COLUMNS = 'user_id, username, total_score, fragments_count, st
 // Avatar et titre : colonnes ajoutées par la migration 20261126000000_gamification.sql
 const LEADERBOARD_COLUMNS_FULL = `${LEADERBOARD_COLUMNS}, avatar, title`;
 let cosmeticsColumnsMissing = false;
+// Départage des égalités : colonne ajoutée par la migration 20261201000001_leaderboard_tiebreak.sql
+let tieBreakMissing = false;
 
-/** Lit le classement ; si la migration des avatars n'est pas encore passée, on relit sans ces colonnes */
+/**
+ * Ordre du classement : score total, puis fragments, puis série 🔥, puis celui qui a atteint ce score en premier
+ * (puis l'identifiant, pour un ordre toujours identique d'une actualisation à l'autre)
+ */
+function orderLeaderboard<Q extends { order(column: string, options: { ascending: boolean }): Q }>(query: Q): Q {
+  const ordered = query
+    .order('total_score', { ascending: false })
+    .order('fragments_count', { ascending: false })
+    .order('streak', { ascending: false });
+  return (tieBreakMissing ? ordered : ordered.order('score_reached_at', { ascending: true })).order('user_id', { ascending: true });
+}
+
+/**
+ * Lit le classement. Si une migration n'est pas encore passée (avatars, départage des égalités),
+ * on relit sans la colonne manquante plutôt que d'afficher une erreur.
+ */
 async function selectLeaderboard(build: (columns: string) => PromiseLike<{ data: unknown; error: { message?: string; code?: string } | null }>): Promise<LeaderboardEntry[]> {
-  if (!cosmeticsColumnsMissing) {
-    const { data, error } = await build(LEADERBOARD_COLUMNS_FULL);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await build(cosmeticsColumnsMissing ? LEADERBOARD_COLUMNS : LEADERBOARD_COLUMNS_FULL);
     if (!error) return (data as LeaderboardEntry[] | null) ?? [];
-    if (error.code !== '42703' && !/avatar|title/.test(error.message ?? '')) throw toApiError(error);
-    cosmeticsColumnsMissing = true;
+    const message = error.message ?? '';
+    if (!tieBreakMissing && /score_reached_at/.test(message)) tieBreakMissing = true;
+    else if (!cosmeticsColumnsMissing && (error.code === '42703' || /avatar|title/.test(message))) cosmeticsColumnsMissing = true;
+    else throw toApiError(error);
   }
-  const { data, error } = await build(LEADERBOARD_COLUMNS);
-  if (error) throw toApiError(error);
-  return (data as LeaderboardEntry[] | null) ?? [];
+  throw new ApiError('network', 'leaderboard unavailable');
 }
 
 export async function fetchLeaderboard(limit = 50): Promise<LeaderboardEntry[]> {
-  return selectLeaderboard((columns) =>
-    supabase
-      .from('leaderboard')
-      .select(columns)
-      .order('total_score', { ascending: false })
-      .order('fragments_count', { ascending: false })
-      .limit(limit)
-  );
+  return selectLeaderboard((columns) => orderLeaderboard(supabase.from('leaderboard').select(columns)).limit(limit));
 }
 
 /** Appelle `onChange` à chaque modification du classement (temps réel). Renvoie la fonction de désabonnement. */
@@ -258,14 +269,7 @@ export async function fetchFollowingIds(): Promise<string[]> {
 /** Classement limité à certains joueurs (moi + mes amis) */
 export async function fetchLeaderboardFor(userIds: string[]): Promise<LeaderboardEntry[]> {
   if (userIds.length === 0) return [];
-  return selectLeaderboard((columns) =>
-    supabase
-      .from('leaderboard')
-      .select(columns)
-      .in('user_id', userIds)
-      .order('total_score', { ascending: false })
-      .order('fragments_count', { ascending: false })
-  );
+  return selectLeaderboard((columns) => orderLeaderboard(supabase.from('leaderboard').select(columns).in('user_id', userIds)));
 }
 
 export async function getMyUserId(): Promise<string | null> {
@@ -273,7 +277,7 @@ export async function getMyUserId(): Promise<string | null> {
   return data.session?.user.id ?? null;
 }
 
-// ---------- Retours des testeurs ----------
+// ---------- Avis des joueurs (day 1 à 24 : un jeu du calendrier ; 0 : retour général depuis le profil) ----------
 
 export function submitFeedback(day: number, liked: string, toChange: string, rating: number | null): Promise<void> {
   return rpc<void>('submit_feedback', { p_day: day, p_liked: liked, p_to_change: toChange, p_rating: rating });

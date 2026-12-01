@@ -15,6 +15,7 @@ import Animated, {
   ZoomIn,
 } from 'react-native-reanimated';
 import { avatarEmoji } from '../../constants/cosmetics';
+import { rankLabel } from '../../constants/ranking';
 
 // Podium du classement : les 3 premiers, les marches montent l'une après l'autre (3e, 2e puis 1er),
 // la couronne du 1er rebondit. Le reste du classement suit en liste à partir de la 4e place.
@@ -24,6 +25,7 @@ export interface PodiumEntry {
   username: string;
   avatar?: string | null;
   score: number;
+  rank?: number; // rang réel (ex æquo : deux 🥇 possibles) ; par défaut, la place sur le podium
   isMe?: boolean;
   action?: React.ReactNode; // bouton « Suivre » sous le pseudo
 }
@@ -87,7 +89,7 @@ function Step({ entry, step, locale }: { entry: PodiumEntry; step: (typeof STEPS
         {entry.action}
       </Animated.View>
       <Animated.View style={[styles.pedestal, { backgroundColor: step.color }, pedestal]}>
-        <Text style={styles.medal}>{step.medal}</Text>
+        <Text style={styles.medal}>{entry.rank ? rankLabel(entry.rank) : step.medal}</Text>
       </Animated.View>
     </View>
   );

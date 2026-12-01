@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { PullIndicator, usePullToRefresh } from '../../hooks/use-pull-to-refresh';
+import { sharedRanks } from '../../constants/ranking';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import { Podium } from '../../components/Podium';
 import { AnimatedTitle } from '../../components/ui/AnimatedTitle';
@@ -42,7 +44,6 @@ export default function LeaderboardScreen() {
   const [myId, setMyId] = useState<string | null>(null);
   const [following, setFollowing] = useState<Set<string>>(new Set());
   const [error, setError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
 
@@ -78,11 +79,12 @@ export default function LeaderboardScreen() {
   // Temps réel : dès qu'un joueur termine une partie, on recharge le classement
   useEffect(() => subscribeLeaderboard(load), [load]);
 
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  };
+  // Actualiser : tirer la liste vers le bas, comme sur une page normale (appli et site)
+  const { pull, indicator } = usePullToRefresh(load);
+  // Même score = même rang (1, 2, 2, 4) ; l'ordre des ex æquo vient du serveur
+  const ranks = sharedRanks((entries ?? []).map((e) => e.total_score));
+  const todayRanks = sharedRanks((todayEntries ?? []).map((e) => e.score));
+  const pullLabels = { pull: tr('Tire pour actualiser', 'Pull to refresh'), release: tr('Relâche pour actualiser', 'Release to refresh') };
 
   // Suivre / ne plus suivre, avec mise à jour immédiate de l'affichage
   const toggleFollow = async (userId: string) => {
@@ -134,12 +136,13 @@ export default function LeaderboardScreen() {
       )}
       </View>
 
+      {scope === 'today' && todayEntries && <PullIndicator {...indicator} labels={pullLabels} />}
       {scope === 'today' && todayEntries && (
         <FlatList
           data={todayEntries.slice(3)}
           keyExtractor={(item) => item.user_id}
           contentContainerStyle={[styles.list, styles.column]}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#7c3aed" />}
+          {...pull}
           ListHeaderComponent={
             <>
               {todayConfig ? (
@@ -151,7 +154,7 @@ export default function LeaderboardScreen() {
                 </Text>
               </Text>
             ) : null}
-              <Podium locale={locale} entries={todayEntries.slice(0, 3).map((e) => ({ id: e.user_id, username: e.username, avatar: e.avatar, score: e.score, isMe: e.is_me }))} />
+              <Podium locale={locale} entries={todayEntries.slice(0, 3).map((e, i) => ({ id: e.user_id, username: e.username, avatar: e.avatar, score: e.score, rank: todayRanks[i], isMe: e.is_me }))} />
             </>
           }
           ListEmptyComponent={
@@ -165,7 +168,7 @@ export default function LeaderboardScreen() {
           }
           renderItem={({ item, index }) => (
             <Animated.View entering={rowEntering(index)} style={[styles.row, item.is_me && styles.rowMe]}>
-              <Text style={styles.rank}>{index + 4}</Text>
+              <Text style={styles.rank}>{todayRanks[index + 3]}</Text>
               <View style={styles.player}>
                 <PlayerName username={item.username} avatar={item.avatar} title={item.title} isMe={item.is_me} isTester={item.is_tester} />
               </View>
@@ -175,17 +178,19 @@ export default function LeaderboardScreen() {
         />
       )}
 
+      {scope !== 'today' && entries && <PullIndicator {...indicator} labels={pullLabels} />}
       {scope !== 'today' && entries && (
         <FlatList
           data={entries.slice(3)}
           ListHeaderComponent={
             <Podium
               locale={locale}
-              entries={entries.slice(0, 3).map((e) => ({
+              entries={entries.slice(0, 3).map((e, i) => ({
                 id: e.user_id,
                 username: e.username,
                 avatar: e.avatar,
                 score: e.total_score,
+                rank: ranks[i],
                 isMe: e.user_id === myId,
                 action: e.user_id !== myId ? <FollowButton followed={following.has(e.user_id)} onPress={() => toggleFollow(e.user_id)} small /> : undefined,
               }))}
@@ -193,7 +198,7 @@ export default function LeaderboardScreen() {
           }
           keyExtractor={(item) => item.user_id}
           contentContainerStyle={[styles.list, styles.column]}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#7c3aed" />}
+          {...pull}
           ListEmptyComponent={
             entries.length > 0 ? null : (
             <Text style={styles.empty}>
@@ -207,7 +212,7 @@ export default function LeaderboardScreen() {
             const isMe = item.user_id === myId;
             return (
               <Animated.View entering={rowEntering(index)} style={[styles.row, isMe && styles.rowMe]}>
-                <Text style={styles.rank}>{index + 4}</Text>
+                <Text style={styles.rank}>{ranks[index + 3]}</Text>
                 <View style={styles.player}>
                   <PlayerName username={item.username} avatar={item.avatar} title={item.title} isMe={isMe} isTester={item.is_tester} />
                   <Text style={styles.details}>

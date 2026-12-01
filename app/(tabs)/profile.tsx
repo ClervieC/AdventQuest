@@ -22,6 +22,7 @@ import { currentStreak } from '../../constants/badges';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { LegalLinks } from '../../components/Legal';
 import { BadgesSection, LookPicker } from '../../components/Badges';
+import { FeedbackForm } from '../../components/FeedbackForm';
 import { PushSettings } from '../../components/PushSettings';
 import { avatarEmoji, titleLabel } from '../../constants/cosmetics';
 import { RecapInvite } from '../../components/RecapInvite';
@@ -54,6 +55,7 @@ export default function ProfileScreen() {
   const { role, oauthError } = useGameStore();
   const [testerInfoOpen, setTesterInfoOpen] = useState(false);
   const [welcomeInfoOpen, setWelcomeInfoOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [tab, setTab] = useState<ProfileTab>(() => savedTab() ?? (oauthError ? 'settings' : 'badges'));
 
   const changeTab = (value: ProfileTab) => {
@@ -72,9 +74,16 @@ export default function ProfileScreen() {
       {/* Raccourcis : comment ça marche, mode testeur, administration */}
       <Animated.View entering={FadeInDown.duration(400).delay(250)} style={styles.quickRow}>
         <QuickAction icon="❓" label={tr('Comment ça marche', 'How it works')} onPress={() => setWelcomeInfoOpen(true)} />
+        <QuickAction icon="💬" label={tr('Ton avis', 'Feedback')} onPress={() => setFeedbackOpen((open) => !open)} />
         {role === 'tester' && <QuickAction icon="🧪" label={tr('Mode testeur', 'Tester mode')} onPress={() => setTesterInfoOpen(true)} />}
         {role === 'admin' && <QuickAction icon="🛠️" label={tr('Administration', 'Admin')} onPress={() => router.push('/admin')} accent />}
       </Animated.View>
+      {/* Retour général sur le site (bug, idée...), envoyé à l'admin */}
+      {feedbackOpen && (
+        <Animated.View entering={FadeInDown.duration(300)}>
+          <FeedbackForm day={0} />
+        </Animated.View>
+      )}
       <TesterInfoModal visible={testerInfoOpen} onClose={() => setTesterInfoOpen(false)} />
       <WelcomeInfoModal visible={welcomeInfoOpen} onClose={() => setWelcomeInfoOpen(false)} />
 

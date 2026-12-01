@@ -294,3 +294,32 @@ export const DAYS_CONFIG: DayConfig[] = [
 export function getDayConfig(day: number): DayConfig | undefined {
   return DAYS_CONFIG.find((d) => d.day === day);
 }
+/** Nom du jeu d'un jour, pour l'annoncer à l'avance (« Demain : 🎯 Space Invaders ») */
+const DAY_GAME_NAMES: Partial<Record<GameType, Localized>> = {
+  quiz: { fr: 'Quiz de Noël', en: 'Christmas quiz' },
+  stack: { fr: 'Stack', en: 'Stack' },
+  sudoku: { fr: 'Sudoku', en: 'Sudoku' },
+  spaceinvaders: { fr: 'Space Invaders', en: 'Space Invaders' },
+  snake: { fr: 'Snake', en: 'Snake' },
+  dessinconnecte: { fr: 'Relie les points', en: 'Connect the dots' },
+  fruitninja: { fr: 'Fruit Ninja', en: 'Fruit Ninja' },
+  memory_sequence: { fr: 'Mémoire des couleurs', en: 'Colour memory' },
+  bubbleshooter: { fr: 'Bubble Shooter', en: 'Bubble Shooter' },
+  pipepuzzle: { fr: 'Tuyaux', en: 'Pipe puzzle' },
+  solitaire: { fr: 'Solitaire', en: 'Solitaire' },
+  runner: { fr: 'Runner', en: 'Runner' },
+  labyrinthe: { fr: 'Labyrinthe', en: 'Maze' },
+  nonogram: { fr: 'Picross', en: 'Nonogram' },
+  whackamole: { fr: 'Tape-gobelins', en: 'Whack-a-goblin' },
+  dodgeball: { fr: 'Dodge Ball', en: 'Dodge Ball' },
+  cassebriques: { fr: 'Casse-briques', en: 'Brick Breaker' },
+  rythme: { fr: 'Jeu de rythme', en: 'Rhythm game' },
+  marathon_22: { fr: 'Marathon : 2 épreuves', en: 'Marathon: 2 trials' },
+  marathon_23: { fr: 'Marathon : 3 épreuves', en: 'Marathon: 3 trials' },
+  boss: { fr: 'Combat final contre Grimnoir', en: 'Final battle against Grimnoir' },
+};
+
+export function getDayGameName(day: number): Localized | undefined {
+  const config = getDayConfig(day);
+  return config ? DAY_GAME_NAMES[config.game] : undefined;
+}

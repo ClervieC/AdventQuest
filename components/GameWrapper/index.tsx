@@ -11,6 +11,7 @@ import { GameTutorial as Tutorial } from '../../constants/tutorials';
 import { AllFragmentsCelebration, markAllFragmentsCelebrated } from '../AllFragmentsCelebration';
 import { FeedbackForm } from '../FeedbackForm';
 import { GameTutorial } from '../GameTutorial';
+import { TomorrowTeaser } from '../TomorrowTeaser';
 import { FragmentHeart } from '../FragmentHeart';
 import { useI18n } from '../../services/i18n';
 import { playSfx } from '../../services/sfx';
@@ -21,8 +22,8 @@ import { dayRecordKey, useRecordsStore } from '../../store/recordsStore';
 import { CONTENT_WIDTH, pageColumn } from '../../constants/layout';
 import { BONUS_MAX_POINTS, DAY_SCORE_INFO, dayPoints, DayPoints, WIN_MAX_POINTS, WIN_MIN_POINTS } from '../../constants/scoring';
 import { ScoreRules } from '../ScoreRules';
-import { siteUrl } from '../../services/share';
-import { drawChallengeCard, shareCard } from '../../services/shareCard';
+import { shareText, siteUrl } from '../../services/share';
+import { CardOutcome, cardsAvailable, drawChallengeCard, shareCard } from '../../services/shareCard';
 import { useAchievementsStore } from '../../store/achievementsStore';
 import { GameResult } from './types';
 
@@ -230,18 +231,36 @@ export function GameWrapper({
     else router.replace(home);
   };
 
-  // Défier un ami : lien vers ce jeu avec mon score à battre
-  const handleChallenge = async () => {
-    if (!result) return;
+  // Défier un ami : lien vers ce jeu avec mon score à battre. Le lien part dans le champ « url » du menu de partage
+  // (toujours cliquable, même dans les applis qui ignorent le texte joint à une image) ; l'image est un bonus à part.
+  const challengeInfo = () => {
+    if (!result) return null;
     const origin = siteUrl();
     const path = challengePath ?? `/game/${day}`;
     const link = origin ? `${origin}${path}?defi=${result.score}&de=${encodeURIComponent(username ?? '')}` : '';
     const where = arcade ? `« ${fragmentName} »` : tr(`« ${fragmentName} » (jour ${day})`, `“${fragmentName}” (day ${day})`);
     const text = tr(
-      `⚔️ Défi AdventQuest : j’ai fait ${result.score} pts sur ${where}. Tu fais mieux ?`,
-      `⚔️ AdventQuest challenge: I scored ${result.score} pts on ${where}. Can you beat it?`
-    ) + (link ? `\n${link}` : '');
-    // Une image du défi (score en grand) + le texte avec le lien
+      `⚔️ Défi AdventQuest : j’ai fait ${result.score} pts sur ${where}. Tu fais mieux ? Clique ici pour relever le défi 👇`,
+      `⚔️ AdventQuest challenge: I scored ${result.score} pts on ${where}. Can you beat it? Tap here to take the challenge 👇`
+    );
+    return { origin, link, text };
+  };
+
+  const afterShare = (outcome: CardOutcome) => {
+    if (outcome === 'shared' || outcome === 'copied' || outcome === 'downloaded') setFlag('challenger');
+    setShareStatus(outcome === 'copied' || outcome === 'downloaded' || outcome === 'error' ? outcome : 'idle');
+  };
+
+  const handleChallenge = async () => {
+    const info = challengeInfo();
+    if (!info) return;
+    afterShare(await shareText(info.text, tr('Défi AdventQuest', 'AdventQuest challenge'), info.link || undefined));
+  };
+
+  // Image du défi (score en grand), avec le lien dans le texte qui l'accompagne
+  const handleChallengeImage = async () => {
+    const info = challengeInfo();
+    if (!info || !result) return;
     const outcome = await shareCard(
       () =>
         drawChallengeCard({
@@ -250,13 +269,12 @@ export function GameWrapper({
           score: `${result.score} pts`,
           game: arcade ? `${fragmentIcon} ${fragmentName}` : tr(`${fragmentIcon} ${fragmentName} (jour ${day})`, `${fragmentIcon} ${fragmentName} (day ${day})`),
           question: tr('Tu fais mieux ?', 'Can you beat it?'),
-          footer: origin ? origin.replace(/^https?:\/\//, '') : 'AdventQuest',
+          footer: info.origin ? info.origin.replace(/^https?:\/\//, '') : 'AdventQuest',
         }),
-      text,
+      info.link ? `${info.text}\n${info.link}` : info.text,
       'adventquest-defi.png'
     );
-    if (outcome === 'shared' || outcome === 'copied' || outcome === 'downloaded') setFlag('challenger');
-    setShareStatus(outcome === 'copied' || outcome === 'downloaded' || outcome === 'error' ? outcome : 'idle');
+    afterShare(outcome);
   };
 
   const handleBackToCalendar = () => {
@@ -324,6 +342,33 @@ export function GameWrapper({
       </View>
     );
   }
+
+  // Boutons du défi : mis en avant dans une carte après une victoire / un record, sinon parmi les autres boutons
+  const beatChallenger = !!(result && challenge && result.score > challenge.score);
+  const pushChallenge = !!result && result.score > 0 && (result.success || !!recordInfo?.isNew);
+  const challengeControls = result ? (
+    <>
+      {result.score > 0 && (
+        <Pressable style={styles.challengeButton} onPress={handleChallenge} accessibilityRole="button">
+          <Text style={styles.challengeButtonText}>{beatChallenger ? tr(`⚔️ Renvoyer le défi à ${challenger}`, `⚔️ Send the challenge back to ${challenger}`) : tr('⚔️ Défier un ami (lien)', '⚔️ Challenge a friend (link)')}</Text>
+        </Pressable>
+      )}
+      {result.score > 0 && cardsAvailable && (
+        <Pressable onPress={handleChallengeImage} accessibilityRole="button" hitSlop={6}>
+          <Text style={styles.challengeImageText}>{tr('🖼️ Partager l’image du défi', '🖼️ Share the challenge picture')}</Text>
+        </Pressable>
+      )}
+      {shareStatus === 'downloaded' && (
+        <Text style={styles.shareInfo}>{tr('✅ Image téléchargée et défi copié : envoie-les à un ami !', '✅ Image downloaded and challenge copied: send them to a friend!')}</Text>
+      )}
+      {shareStatus === 'copied' && (
+        <Text style={styles.shareInfo}>{tr('✅ Défi et lien copiés ! Colle-les à un ami.', '✅ Challenge and link copied! Paste them to a friend.')}</Text>
+      )}
+      {shareStatus === 'error' && (
+        <Text style={styles.shareError}>{tr('Partage impossible sur cet appareil.', 'Sharing isn’t available on this device.')}</Text>
+      )}
+    </>
+  ) : null;
 
   // Réaction de Grelot à la fin de la partie
   const elfLine = result
@@ -521,33 +566,42 @@ export function GameWrapper({
             />
           )}
 
+          {/* Victoire ou nouveau record : on pousse le défi en avant (chaque défi envoyé fait venir quelqu'un) */}
+          {pushChallenge && (
+            <Animated.View entering={FadeInUp.duration(400).delay(600)} style={styles.challengeCard}>
+              <Text style={styles.challengeCardTitle}>
+                {beatChallenger
+                  ? tr(`⚔️ À ton tour : renvoie le défi à ${challenger} !`, `⚔️ Your turn: send the challenge back to ${challenger}!`)
+                  : tr('⚔️ Qui de tes amis fera mieux ?', '⚔️ Which friend can beat that?')}
+              </Text>
+              <Text style={styles.challengeCardText}>
+                {tr(
+                  `Envoie-leur un lien : ils arrivent directement sur ce jeu, avec tes ${result.score} pts à battre.`,
+                  `Send them a link: they land right on this game, with your ${result.score} pts to beat.`
+                )}
+              </Text>
+              {challengeControls}
+            </Animated.View>
+          )}
+
+          {/* Case du jour : le jeu de demain et le compte à rebours, pour donner envie de revenir */}
+          {!arcade && !isTestMode && <TomorrowTeaser />}
+
           <View style={styles.resultButtons}>
             {(!isLocked(day) || isTestMode || arcade) && (
               <Pressable style={styles.retryButton} onPress={handleRetry}>
                 <Text style={styles.retryButtonText}>{tr('↩ Rejouer', '↩ Play again')}</Text>
               </Pressable>
             )}
-            {result.score > 0 && (
-              <Pressable style={styles.challengeButton} onPress={handleChallenge} accessibilityRole="button">
-                <Text style={styles.challengeButtonText}>{tr('⚔️ Défier un ami', '⚔️ Challenge a friend')}</Text>
-              </Pressable>
-            )}
-            {shareStatus === 'downloaded' && (
-              <Text style={styles.shareInfo}>{tr('✅ Image téléchargée et défi copié : envoie-les à un ami !', '✅ Image downloaded and challenge copied: send them to a friend!')}</Text>
-            )}
-            {shareStatus === 'copied' && (
-              <Text style={styles.shareInfo}>{tr('✅ Défi copié ! Colle-le à un ami.', '✅ Challenge copied! Paste it to a friend.')}</Text>
-            )}
-            {shareStatus === 'error' && (
-              <Text style={styles.shareError}>{tr('Partage impossible sur cet appareil.', 'Sharing isn’t available on this device.')}</Text>
-            )}
+            {!pushChallenge && challengeControls}
             <Pressable style={styles.backButton} onPress={handleBackToCalendar}>
               <Text style={styles.backButtonText}>{arcade ? tr('Retour aux jeux', 'Back to the games') : tr('Retour au calendrier', 'Back to the calendar')}</Text>
             </Pressable>
           </View>
 
-          {/* Testeurs et admin : commentaire envoyé à l'admin (nouveau formulaire à chaque partie) */}
-          {canGiveFeedback && <FeedbackForm key={attemptId} day={day} />}
+          {/* Avis sur le jeu, envoyé à l'admin (nouveau formulaire à chaque partie) : déplié pour les testeurs,
+              un simple bouton « Donner mon avis » pour les joueurs */}
+          <FeedbackForm key={attemptId} day={day} tester={canGiveFeedback} />
         </ScrollView>
       )}
       {/* Victoire : pluie de confettis */}
@@ -582,7 +636,7 @@ export function GameWrapper({
             <Pressable onPress={() => setFeedbackOpen(false)} style={styles.feedbackClose} hitSlop={10}>
               <Text style={styles.feedbackCloseText}>{tr('✕ Fermer et revenir au jeu', '✕ Close and return to the game')}</Text>
             </Pressable>
-            <FeedbackForm day={day} />
+            <FeedbackForm day={day} tester />
           </ScrollView>
         </View>
       )}
@@ -660,10 +714,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   // Même rectangle que la zone de jeu visible (left/right/top calculés au rendu), sous l'en-tête
+  // zIndex -1 : toujours SOUS l'intro / le résultat. Sinon, sur téléphone (Safari surtout), l'iframe du jeu
+  // invisible captait les gestes malgré pointerEvents: 'none' et la page ne défilait plus (« Comment jouer » ouvert)
   hidden: {
     position: 'absolute',
     opacity: 0,
     pointerEvents: 'none',
+    zIndex: -1,
     bottom: 0,
   },
   resultScroll: {
@@ -746,6 +803,35 @@ const styles = StyleSheet.create({
     borderColor: '#f87171',
     paddingVertical: 14,
     alignItems: 'center',
+  },
+  challengeCard: {
+    alignSelf: 'stretch',
+    marginTop: 24,
+    backgroundColor: '#2a0f14',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#f87171',
+    padding: 14,
+    gap: 10,
+  },
+  challengeCardTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#fff',
+    textAlign: 'center',
+  },
+  challengeCardText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#fecaca',
+    textAlign: 'center',
+  },
+  challengeImageText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#c4b5fd',
+    textAlign: 'center',
+    paddingVertical: 4,
   },
   challengeButtonText: {
     color: '#fff',
