@@ -148,6 +148,13 @@
         }
         handleTap();
       });
+      // La zone de jeu change de taille juste après « Jouer » (elle était préchargée cachée) : tant qu'aucun bloc
+      // n'est posé, on replace la base au centre de la nouvelle taille. Sinon la base restait à l'ancienne position
+      // et la coupe du premier bloc tombait à côté.
+      this.scale.on('resize', () => {
+        if (progressText) progressText.setX(this.scale.width / 2);
+        if (!gameEnded && blocks.length > 0 && floorsBuilt === 0) startGame();
+      });
       // Sur ordi : Espace, Entrée ou ↓ pour lâcher le bloc
       ['SPACE', 'ENTER', 'DOWN'].forEach((key) => this.input.keyboard.on('keydown-' + key, (event) => { if (!event.repeat) handleTap(); }));
 
